@@ -61,3 +61,35 @@ $ ./target/debug/mini_c --run tests/fixtures/actor_fanin.minic
 $ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_pairs.minic
 2000
 >=0
+
+# --run executes ping-pong between two different tail-recursive processes (strict alternation)
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_recursive.minic
+pong
+0
+ping
+0
+pong
+1
+ping
+1
+pong
+2
+ping
+2
+>=0
+
+# --run executes two instances of the same process passing a single ball (strict alternation)
+$ ./target/debug/mini_c --run tests/fixtures/actor_peers.minic
+b
+1
+a
+2
+b
+3
+a
+4
+b
+5
+a
+6
+>=0

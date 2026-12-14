@@ -501,3 +501,129 @@ fn test_cpu_bound_workers_run_in_parallel() {
         best_seq / best_par
     );
 }
+
+// --- Two spawned processes talking to each other ---
+
+#[test]
+fn test_run_fixture_actor_pingpong_recursive() {
+    let res = run_fixture("actor_pingpong_recursive.minic");
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_run_fixture_actor_peers() {
+    let res = run_fixture("actor_peers.minic");
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_two_different_processes_exchange_rounds() {
+    // `ping` and `pong` are different processes. Each `ping(self, round)`
+    // carries the sender explicitly, and `pong` answers to that pid. Both
+    // report to `main` how many rounds they took part in.
+    let src = r#"
+        process pong(int served, pid parent) {
+            receive {
+                ping(pid from, int round) => {
+                    send from ! pong(self, round);
+                    pong(served + 1, parent);
+                }
+                done() => { send parent ! served_total(served); }
+            }
+        }
+
+        process ping(pid partner, int round, int rounds, pid parent) {
+            if round == rounds {
+                send partner ! done();
+                send parent ! pinged(round);
+            } else {
+                send partner ! ping(self, round);
+                receive {
+                    pong(pid from, int n) => {
+                        if from != partner or n != round {
+                            int[] f = [0];
+                            int b = f[99];
+                        }
+                        ping(partner, round + 1, rounds, parent);
+                    }
+                }
+            }
+        }
+
+        void main() {
+            pid p = spawn pong(0, self);
+            pid q = spawn ping(p, 0, 5, self);
+            int pinged_rounds = 0;
+            int served_rounds = 0;
+            receive {
+                pinged(int n) => { pinged_rounds = n; }
+            }
+            receive {
+                served_total(int n) => { served_rounds = n; }
+            }
+            if pinged_rounds != 5 or served_rounds != 5 {
+                int[] f = [0];
+                int b = f[99];
+            }
+        }
+    "#;
+    let res = run(src);
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_two_instances_of_same_process_talk_to_each_other() {
+    // `a` and `b` are two instances of the same `peer` process. `main`
+    // introduces `b` to `a`; from then on each `ball(self, n)` carries the
+    // sender explicitly, so the receiver always knows whom to answer.
+    // The counter goes b:1, a:2, b:3, a:4, b:5, a:6, so `a` handles the
+    // last ball and `b` is the one told to stop.
+    let src = r#"
+        process peer(int limit, pid parent) {
+            receive {
+                meet(pid other) => {
+                    send other ! ball(self, 1);
+                    peer(limit, parent);
+                }
+                ball(pid from, int n) => {
+                    if from == self {
+                        int[] f = [0];
+                        int b = f[99];
+                    }
+                    if n < limit {
+                        send from ! ball(self, n + 1);
+                        peer(limit, parent);
+                    } else {
+                        send from ! stop();
+                        send parent ! last(self, n);
+                    }
+                }
+                stop() => { send parent ! stopped(self); }
+            }
+        }
+
+        void main() {
+            pid a = spawn peer(6, self);
+            pid b = spawn peer(6, self);
+            send a ! meet(b);
+            receive {
+                last(pid who, int n) => {
+                    if who != a or n != 6 {
+                        int[] f = [0];
+                        int x = f[99];
+                    }
+                }
+            }
+            receive {
+                stopped(pid who) => {
+                    if who != b {
+                        int[] f = [0];
+                        int x = f[99];
+                    }
+                }
+            }
+        }
+    "#;
+    let res = run(src);
+    assert!(res.is_ok(), "{:?}", res.err());
+}

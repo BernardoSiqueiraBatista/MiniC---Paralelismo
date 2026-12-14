@@ -94,3 +94,27 @@ fn test_cli_run_actor_pingpong_pairs_prints_total() {
     assert_eq!(code, 0, "stderr: {}", stderr);
     assert_eq!(stdout, "2000\n");
 }
+
+#[test]
+fn test_cli_run_actor_pingpong_recursive_deterministic_output() {
+    // Two different processes. The output order is fixed by a causal chain:
+    // `pong` prints only after receiving `ping(self, n)`, and `ping` prints
+    // only after receiving the reply, before sending the next round. At any
+    // moment at most one of them holds a message, so they alternate strictly.
+    let (code, stdout, stderr) = run_cli("--run", "actor_pingpong_recursive.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    let expected = "pong\n0\nping\n0\npong\n1\nping\n1\npong\n2\nping\n2\n";
+    assert_eq!(stdout, expected);
+}
+
+#[test]
+fn test_cli_run_actor_peers_deterministic_output() {
+    // Two instances of the same process. There is a single `ball` in the
+    // system: a peer prints only while it holds the ball and then passes it
+    // on, so `b` and `a` alternate strictly (b:1, a:2, ..., a:6). `main`
+    // prints nothing.
+    let (code, stdout, stderr) = run_cli("--run", "actor_peers.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    let expected = "b\n1\na\n2\nb\n3\na\n4\nb\n5\na\n6\n";
+    assert_eq!(stdout, expected);
+}
