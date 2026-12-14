@@ -1,0 +1,101 @@
+runtime,pairs,messages,rep,seconds
+std::thread (global lock),1,200000,0,0.185974
+std::thread (global lock),1,200000,1,0.161465
+std::thread (global lock),1,200000,2,0.154344
+std::thread (global lock),1,200000,3,0.169944
+std::thread (global lock),1,200000,4,0.146717
+std::thread (global lock),2,400000,0,0.215544
+std::thread (global lock),2,400000,1,0.196633
+std::thread (global lock),2,400000,2,0.201613
+std::thread (global lock),2,400000,3,0.208479
+std::thread (global lock),2,400000,4,0.199749
+std::thread (global lock),4,800000,0,0.583818
+std::thread (global lock),4,800000,1,0.581768
+std::thread (global lock),4,800000,2,0.570381
+std::thread (global lock),4,800000,3,0.578788
+std::thread (global lock),4,800000,4,0.611804
+std::thread (global lock),8,1600000,0,2.085371
+std::thread (global lock),8,1600000,1,2.095237
+std::thread (global lock),8,1600000,2,2.060609
+std::thread (global lock),8,1600000,3,2.135800
+std::thread (global lock),8,1600000,4,2.090380
+std::thread (global lock),16,3200000,0,4.304301
+std::thread (global lock),16,3200000,1,4.275756
+std::thread (global lock),16,3200000,2,4.306931
+std::thread (global lock),16,3200000,3,4.395711
+std::thread (global lock),16,3200000,4,4.288664
+std::thread (lock per mailbox),1,200000,0,0.124891
+std::thread (lock per mailbox),1,200000,1,0.227614
+std::thread (lock per mailbox),1,200000,2,0.108288
+std::thread (lock per mailbox),1,200000,3,0.106591
+std::thread (lock per mailbox),1,200000,4,0.101130
+std::thread (lock per mailbox),2,400000,0,0.071801
+std::thread (lock per mailbox),2,400000,1,0.061194
+std::thread (lock per mailbox),2,400000,2,0.065603
+std::thread (lock per mailbox),2,400000,3,0.064692
+std::thread (lock per mailbox),2,400000,4,0.078070
+std::thread (lock per mailbox),4,800000,0,0.085342
+std::thread (lock per mailbox),4,800000,1,0.081088
+std::thread (lock per mailbox),4,800000,2,0.073167
+std::thread (lock per mailbox),4,800000,3,0.101772
+std::thread (lock per mailbox),4,800000,4,0.080666
+std::thread (lock per mailbox),8,1600000,0,0.096311
+std::thread (lock per mailbox),8,1600000,1,0.106476
+std::thread (lock per mailbox),8,1600000,2,0.128047
+std::thread (lock per mailbox),8,1600000,3,0.128176
+std::thread (lock per mailbox),8,1600000,4,0.128492
+std::thread (lock per mailbox),16,3200000,0,0.204312
+std::thread (lock per mailbox),16,3200000,1,0.177384
+std::thread (lock per mailbox),16,3200000,2,0.150878
+std::thread (lock per mailbox),16,3200000,3,0.183701
+std::thread (lock per mailbox),16,3200000,4,0.170983
+spawned 0.9.2 (threads),1,200000,0,0.201200
+spawned 0.9.2 (threads),1,200000,1,0.182303
+spawned 0.9.2 (threads),1,200000,2,0.187970
+spawned 0.9.2 (threads),1,200000,3,0.188602
+spawned 0.9.2 (threads),1,200000,4,0.216079
+spawned 0.9.2 (threads),2,400000,0,0.147013
+spawned 0.9.2 (threads),2,400000,1,0.135192
+spawned 0.9.2 (threads),2,400000,2,0.137194
+spawned 0.9.2 (threads),2,400000,3,0.131944
+spawned 0.9.2 (threads),2,400000,4,0.154291
+spawned 0.9.2 (threads),4,800000,0,0.135502
+spawned 0.9.2 (threads),4,800000,1,0.163705
+spawned 0.9.2 (threads),4,800000,2,0.153220
+spawned 0.9.2 (threads),4,800000,3,0.162131
+spawned 0.9.2 (threads),4,800000,4,0.163012
+spawned 0.9.2 (threads),8,1600000,0,0.175090
+spawned 0.9.2 (threads),8,1600000,1,0.217707
+spawned 0.9.2 (threads),8,1600000,2,0.221836
+spawned 0.9.2 (threads),8,1600000,3,0.188356
+spawned 0.9.2 (threads),8,1600000,4,0.204691
+spawned 0.9.2 (threads),16,3200000,0,0.279214
+spawned 0.9.2 (threads),16,3200000,1,0.259306
+spawned 0.9.2 (threads),16,3200000,2,0.299990
+spawned 0.9.2 (threads),16,3200000,3,0.287684
+spawned 0.9.2 (threads),16,3200000,4,0.274687
+tokio (multi-thread),1,200000,0,0.030305
+tokio (multi-thread),1,200000,1,0.032413
+tokio (multi-thread),1,200000,2,0.032114
+tokio (multi-thread),1,200000,3,0.031137
+tokio (multi-thread),1,200000,4,0.030297
+tokio (multi-thread),2,400000,0,0.028979
+tokio (multi-thread),2,400000,1,0.029168
+tokio (multi-thread),2,400000,2,0.029084
+tokio (multi-thread),2,400000,3,0.030345
+tokio (multi-thread),2,400000,4,0.030751
+tokio (multi-thread),4,800000,0,0.031417
+tokio (multi-thread),4,800000,1,0.030659
+tokio (multi-thread),4,800000,2,0.032107
+tokio (multi-thread),4,800000,3,0.030989
+tokio (multi-thread),4,800000,4,0.031617
+tokio (multi-thread),8,1600000,0,0.036217
+tokio (multi-thread),8,1600000,1,0.034558
+tokio (multi-thread),8,1600000,2,0.037051
+tokio (multi-thread),8,1600000,3,0.035907
+tokio (multi-thread),8,1600000,4,0.036304
+tokio (multi-thread),16,3200000,0,0.052556
+tokio (multi-thread),16,3200000,1,0.054551
+tokio (multi-thread),16,3200000,2,0.054988
+tokio (multi-thread),16,3200000,3,0.055302
+tokio (multi-thread),16,3200000,4,0.055049
