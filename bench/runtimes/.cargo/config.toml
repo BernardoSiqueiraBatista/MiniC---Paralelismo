@@ -1,0 +1,15 @@
+# Windows only, GNU toolchain: `tokio` and `spawned` need import libraries
+# that the `x86_64-pc-windows-gnu` target can only produce with a full
+# MinGW-w64 binutils install. The `gnullvm` target builds them itself; these
+# settings make it link with the `rust-lld` shipped with rustup, so nothing
+# besides rustup is required:
+#
+#   rustup target add x86_64-pc-windows-gnullvm
+#   rustup component add rust-mingw-x86_64-pc-windows-gnullvm
+#   cargo run --release --target x86_64-pc-windows-gnullvm -- all   (from this directory)
+#
+# On Linux, macOS, or Windows with the MSVC toolchain this file has no effect
+# and a plain `cargo run --release` works.
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes"]

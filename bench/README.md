@@ -28,6 +28,18 @@ cargo run --release --manifest-path bench/minic/Cargo.toml --features lock-stats
 cargo run --release --manifest-path bench/runtimes/Cargo.toml -- all
 ```
 
+On Windows with the GNU toolchain (`x86_64-pc-windows-gnu`), `bench/runtimes`
+must be built for the `gnullvm` target, from inside its directory so that
+`bench/runtimes/.cargo/config.toml` is picked up (the reason is explained in
+that file):
+
+```bash
+rustup target add x86_64-pc-windows-gnullvm
+rustup component add rust-mingw-x86_64-pc-windows-gnullvm
+cd bench/runtimes
+cargo run --release --target x86_64-pc-windows-gnullvm -- all
+```
+
 Each driver accepts a single workload instead of `all` (`scaling`, `fanin`,
 `pingpong` for `minic`; `spawn`, `pingpong`, `fanin`, `cpu` for `runtimes`)
 and `--reps N`. Results overwrite the files in `bench/results/`.
