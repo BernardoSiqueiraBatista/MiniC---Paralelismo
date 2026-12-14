@@ -1,0 +1,16 @@
+[package]
+name = "minic_bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Wall-clock benchmarks of MiniC actor programs run by the interpreter"
+
+[dependencies]
+mini_c = { path = "../.." }
+
+[features]
+# Also record contention on the runtime's global mutex (see src/interpreter/lock_stats.rs).
+lock-stats = ["mini_c/lock-stats"]
+
+[profile.release]
+debug = false
