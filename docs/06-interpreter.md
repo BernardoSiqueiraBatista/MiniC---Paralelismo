@@ -210,6 +210,13 @@ its mailbox (`waiting == alive`), no process can make further progress:
 - If any child process terminates with a runtime error, the error is printed to
   `stderr` and `interpret` returns an error once all threads join (exit code `1`).
 
+### Why `std::thread`, and how it performs
+
+The choice of one OS thread per process and a single runtime lock was
+measured against the alternatives (a lock per mailbox, `spawned` and Tokio).
+The numbers, their interpretation and the decision to keep the current
+design are in [10-runtime-benchmarks.md](10-runtime-benchmarks.md).
+
 ---
 
 **What to read next →** [07-stdlib.md](07-stdlib.md)
