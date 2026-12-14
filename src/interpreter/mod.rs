@@ -39,6 +39,8 @@
 
 pub mod eval_expr;
 pub mod exec_stmt;
+#[cfg(feature = "lock-stats")]
+pub mod lock_stats;
 pub mod runtime;
 pub mod value;
 

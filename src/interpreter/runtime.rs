@@ -48,7 +48,7 @@
 //!   silently via [`RuntimeError::shutdown`].
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 
 use crate::ir::ast::{CheckedProcessDecl, CheckedProgram};
@@ -127,6 +127,21 @@ fn trigger_shutdown(st: &mut State, done_cond: &Condvar) -> Vec<Arc<Condvar>> {
 }
 
 impl Runtime {
+    /// Acquire the global state lock.
+    ///
+    /// With the `lock-stats` Cargo feature (off by default) the acquisition
+    /// is also counted and timed; see [`super::lock_stats`].
+    fn lock_state(&self) -> MutexGuard<'_, State> {
+        #[cfg(feature = "lock-stats")]
+        {
+            super::lock_stats::lock(&self.state)
+        }
+        #[cfg(not(feature = "lock-stats"))]
+        {
+            self.state.lock().unwrap()
+        }
+    }
+
     /// Create a new runtime with `main` registered as `MAIN_PID` (`0`).
     pub fn new(program: CheckedProgram) -> Self {
         let mut procs = HashMap::new();
@@ -164,7 +179,7 @@ impl Runtime {
             .cloned()
             .ok_or_else(|| RuntimeError::new(format!("undefined process '{}'", name)))?;
 
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.lock_state();
         let pid = st.next_pid;
         st.next_pid += 1;
         st.procs.insert(
@@ -209,7 +224,7 @@ impl Runtime {
     /// atomically switched to `Running` and its dedicated `Condvar` is notified
     /// with `notify_one`.
     pub fn send(&self, to: Pid, msg: RtMessage) {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         let st = &mut *guard;
         let wake_cond = if let Some(entry) = st.procs.get_mut(&to) {
             if matches!(entry.status, Status::Finished) {
@@ -244,7 +259,7 @@ impl Runtime {
     ///
     /// Returns `(clause_index, message_args)`.
     pub fn receive(&self, me: Pid, tags: &[String]) -> Result<(usize, Vec<Value>), RuntimeError> {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         loop {
             let st = &mut *guard;
             let entry = st.procs.get_mut(&me).expect("current process must exist");
@@ -314,7 +329,7 @@ impl Runtime {
     /// Mark process `me` as finished, record any non-shutdown child error,
     /// and trigger quiescence if all remaining alive processes are waiting.
     pub fn finish(&self, me: Pid, result: Result<(), RuntimeError>) {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         let st = &mut *guard;
         let entry = st.procs.get_mut(&me).expect("current process must exist");
         if matches!(entry.status, Status::Waiting(_)) {
@@ -348,7 +363,7 @@ impl Runtime {
     /// Wait until all processes finish (or reach quiescence), join all child
     /// threads, and return `Err` if any child process failed with a runtime error.
     pub fn wait_all(&self) -> Result<(), RuntimeError> {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         while guard.alive > 0 && !guard.shutdown {
             guard = self.done_cond.wait(guard).unwrap();
         }
@@ -358,7 +373,7 @@ impl Runtime {
         for h in handles {
             let _ = h.join();
         }
-        let st = self.state.lock().unwrap();
+        let st = self.lock_state();
         match st.errors.len() {
             0 => Ok(()),
             n => Err(RuntimeError::new(format!(
