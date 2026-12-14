@@ -413,3 +413,91 @@ fn test_idle_recursive_server_shuts_down_when_main_ends() {
     let res = run(src);
     assert!(res.is_ok(), "{:?}", res.err());
 }
+
+// --- Parallel execution and message-heavy fixtures ---
+
+#[test]
+fn test_run_fixture_actor_cpu_bound() {
+    let res = run_fixture("actor_cpu_bound.minic");
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_run_fixture_actor_fanin() {
+    let res = run_fixture("actor_fanin.minic");
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_run_fixture_actor_pingpong_pairs() {
+    let res = run_fixture("actor_pingpong_pairs.minic");
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+/// The CPU-bound fixture with its `workers`, `rounds` and `iters` constants
+/// replaced. `workers * rounds` calls of `work(iters)` happen in total.
+fn cpu_bound_source(workers: usize, rounds: usize, iters: usize) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/actor_cpu_bound.minic");
+    let src = std::fs::read_to_string(&path).expect("fixture file should exist");
+    let replace = |src: String, from: &str, to: String| {
+        assert!(src.contains(from), "fixture must contain `{}`", from);
+        src.replace(from, &to)
+    };
+    let src = replace(
+        src,
+        "int workers = 4;",
+        format!("int workers = {};", workers),
+    );
+    let src = replace(src, "int rounds = 1;", format!("int rounds = {};", rounds));
+    replace(src, "int iters = 20000;", format!("int iters = {};", iters))
+}
+
+#[test]
+fn test_cpu_bound_workers_run_in_parallel() {
+    // The same total work (4 calls of `work`) is executed twice: by one
+    // worker doing 4 rounds (sequential), and by 4 workers doing 1 round each
+    // (parallel). Since every process runs on its own OS thread, the parallel
+    // run must be clearly faster than the sequential one.
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    if cores < 2 {
+        eprintln!(
+            "skipping parallelism check: only {} logical core available",
+            cores
+        );
+        return;
+    }
+    // With fewer than 4 cores the 4 workers cannot all run at once, so the
+    // required speedup is relaxed.
+    let required = if cores >= 4 { 1.5 } else { 1.2 };
+
+    let sequential = cpu_bound_source(1, 4, 30000);
+    let parallel = cpu_bound_source(4, 1, 30000);
+    let time = |src: &str| {
+        let start = std::time::Instant::now();
+        let res = run(src);
+        assert!(res.is_ok(), "{:?}", res.err());
+        start.elapsed().as_secs_f64()
+    };
+
+    // Other tests share the machine, so keep the best of up to 3 attempts.
+    let mut best_seq = f64::INFINITY;
+    let mut best_par = f64::INFINITY;
+    for _ in 0..3 {
+        best_seq = best_seq.min(time(&sequential));
+        best_par = best_par.min(time(&parallel));
+        if best_seq / best_par >= required {
+            return;
+        }
+    }
+    panic!(
+        "expected 4 workers to be at least {}x faster than 1 worker doing the same work \
+         ({} logical cores): sequential {:.3}s, parallel {:.3}s, speedup {:.2}x",
+        required,
+        cores,
+        best_seq,
+        best_par,
+        best_seq / best_par
+    );
+}

@@ -46,3 +46,18 @@ $ ./target/debug/mini_c --run tests/fixtures/actor_deadlock.minic
 $ ./target/debug/mini_c --run tests/fixtures/actor_counter_recursive.minic
 7
 >=0
+
+# --run prints one total after all 4 CPU-bound workers report (order-independent sum)
+$ ./target/debug/mini_c --run tests/fixtures/actor_cpu_bound.minic
+10665866680000
+>=0
+
+# --run prints one total after 4 producers send 1000 items each to main
+$ ./target/debug/mini_c --run tests/fixtures/actor_fanin.minic
+4000
+>=0
+
+# --run prints one total after 4 ping-pong pairs complete 500 rounds each
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_pairs.minic
+2000
+>=0

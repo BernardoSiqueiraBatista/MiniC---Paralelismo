@@ -66,3 +66,31 @@ fn test_cli_run_actor_counter_recursive_prints_7() {
     assert_eq!(code, 0, "stderr: {}", stderr);
     assert_eq!(stdout, "7\n");
 }
+
+// The three fixtures below print a single line, from `main`, only after every
+// worker has reported. The total does not depend on the order in which the
+// messages arrive, so the output is the same for every interleaving.
+
+#[test]
+fn test_cli_run_actor_cpu_bound_prints_total() {
+    // 4 workers, each computing sum(i * i) for i in 0..20000.
+    let (code, stdout, stderr) = run_cli("--run", "actor_cpu_bound.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    assert_eq!(stdout, "10665866680000\n");
+}
+
+#[test]
+fn test_cli_run_actor_fanin_prints_total() {
+    // 4 producers x 1000 items of value 1.
+    let (code, stdout, stderr) = run_cli("--run", "actor_fanin.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    assert_eq!(stdout, "4000\n");
+}
+
+#[test]
+fn test_cli_run_actor_pingpong_pairs_prints_total() {
+    // 4 pairs x 500 rounds.
+    let (code, stdout, stderr) = run_cli("--run", "actor_pingpong_pairs.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    assert_eq!(stdout, "2000\n");
+}
