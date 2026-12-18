@@ -21,7 +21,7 @@
 //! while_stmt := 'while' expr block
 //! receive    := 'receive' '{' clause+ '}'
 //! clause     := ident '(' params ')' '=>' block
-//! simple     := return | send | decl | call | assign
+//! simple     := return | exit | send | decl | call | assign
 //! send       := 'send' expr '!' ident '(' args ')'
 //! ```
 //!
@@ -84,10 +84,22 @@ pub fn statement(input: &str) -> IResult<&str, UncheckedStmt> {
             receive_statement,
             send_statement,
             return_statement,
+            exit_statement,
             decl_statement,
             call_statement,
             assignment,
         )),
+    )(input)
+}
+
+/// Parse `exit;`: stops a looping process (checked by the type checker).
+fn exit_statement(input: &str) -> IResult<&str, UncheckedStmt> {
+    map(
+        tuple((
+            preceded(multispace0, keyword("exit")),
+            preceded(multispace0, char(';')),
+        )),
+        |_| wrap(Statement::Exit),
     )(input)
 }
 
@@ -157,7 +169,8 @@ fn send_statement(input: &str) -> IResult<&str, UncheckedStmt> {
 }
 
 /// Parse a receive clause: `ident ( params ) => block`.
-fn receive_clause(input: &str) -> IResult<&str, ReceiveClause<()>> {
+/// Shared by `receive { … }` and the clauses of a looping process body.
+pub fn receive_clause(input: &str) -> IResult<&str, ReceiveClause<()>> {
     let (rest, tag_name) = preceded(multispace0, identifier)(input)?;
     let (rest, params) = param_list(rest)?;
     let (rest, _) = preceded(multispace0, tag("=>"))(rest)?;

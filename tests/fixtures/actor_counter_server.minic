@@ -1,0 +1,20 @@
+process counter(int n) {
+    int requests = 0;
+    inc(int k) => {
+        n = n + k;
+        requests = requests + 1;
+    }
+    get() => { send sender ! value(n); }
+    stop() => { exit; }
+}
+
+void main() {
+    pid c = spawn counter(0);
+    send c ! inc(5);
+    send c ! inc(2);
+    send c ! get();
+    receive {
+        value(int v) => { print(v); }
+    }
+    send c ! stop();
+}

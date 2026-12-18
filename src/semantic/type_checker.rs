@@ -59,13 +59,23 @@ use std::collections::{HashMap, HashSet};
 use crate::environment::Environment;
 use crate::ir::ast::{
     CheckedExpr, CheckedFunDecl, CheckedProcessDecl, CheckedProgram, CheckedStmt, Expr, ExprD,
-    FunDecl, Literal, Message, ProcessDecl, Program, ReceiveClause, Statement, StatementD, Type,
+    FunDecl, Literal, Message, ProcessDecl, ProcessKind, Program, ReceiveClause, Statement,
+    StatementD, Type,
     UncheckedExpr, UncheckedFunDecl, UncheckedProcessDecl, UncheckedProgram, UncheckedStmt,
 };
 use crate::stdlib::NativeRegistry;
 
 /// Global protocol table: maps each message tag to its declared parameter types.
 type MessageTable = HashMap<String, Vec<Type>>;
+
+/// Hidden binding declared while checking a `receive` clause body: `sender`
+/// is only valid where this name is in scope. `sender` is a reserved word, so
+/// no user variable can collide with it.
+const SENDER_SCOPE: &str = "sender";
+
+/// Hidden binding declared while checking the clauses of a looping process:
+/// `exit;` is only valid where this name is in scope (`exit` is a reserved word).
+const EXIT_SCOPE: &str = "exit";
 
 /// A type error reported by the type checker.
 #[derive(Debug, Clone, PartialEq)]
@@ -236,7 +246,8 @@ fn collect_messages(s: &UncheckedStmt, table: &mut MessageTable) -> Result<(), T
         | Statement::Call { .. }
         | Statement::Return(_)
         | Statement::Send { .. }
-        | Statement::Recur { .. } => Ok(()),
+        | Statement::Recur { .. }
+        | Statement::Exit => Ok(()),
     }
 }
 
@@ -280,7 +291,44 @@ fn check_tail_recursion(s: &CheckedStmt, in_tail: bool, process: &str) -> Result
         | Statement::Assign { .. }
         | Statement::Call { .. }
         | Statement::Return(_)
-        | Statement::Send { .. } => Ok(()),
+        | Statement::Send { .. }
+        | Statement::Exit => Ok(()),
+    }
+}
+
+/// A looping process repeats its `receive` automatically, so its body must
+/// not `return` and must not call itself: both would fight the implicit loop.
+fn check_loop_body(s: &CheckedStmt, process: &str) -> Result<(), TypeError> {
+    match &s.stmt {
+        Statement::Return(_) => Err(TypeError::new(format!(
+            "process '{}' repeats its clauses automatically; use exit; instead of return",
+            process
+        ))),
+        Statement::Recur { .. } => Err(TypeError::new(format!(
+            "process '{}' loops automatically over its clauses; remove the recursive call",
+            process
+        ))),
+        Statement::Block { seq } => seq.iter().try_for_each(|st| check_loop_body(st, process)),
+        Statement::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            check_loop_body(then_branch, process)?;
+            if let Some(eb) = else_branch {
+                check_loop_body(eb, process)?;
+            }
+            Ok(())
+        }
+        Statement::While { body, .. } => check_loop_body(body, process),
+        Statement::Receive { clauses } => clauses
+            .iter()
+            .try_for_each(|c| check_loop_body(&c.body, process)),
+        Statement::Decl { .. }
+        | Statement::Assign { .. }
+        | Statement::Call { .. }
+        | Statement::Send { .. }
+        | Statement::Exit => Ok(()),
     }
 }
 
@@ -379,10 +427,40 @@ fn type_check_process_decl(
         }
         env.declare(name.clone(), ty.clone());
     }
-    let body = type_check_stmt(&p.body, env, &Type::Unit, msgs, Some(&p.name))?;
-    check_tail_recursion(&body, true, &p.name)?;
+    let body = match p.kind {
+        ProcessKind::Once => {
+            let body = type_check_stmt(&p.body, env, &Type::Unit, msgs, Some(&p.name))?;
+            check_tail_recursion(&body, true, &p.name)?;
+            body
+        }
+        ProcessKind::Loop => {
+            // Only the clauses of the process's implicit receive may use `exit;`:
+            // the init statements run before the loop starts.
+            let Statement::Block { seq } = &p.body.stmt else {
+                return Err(TypeError::new("internal error: looping process body must be a block"));
+            };
+            let Some((receive, init)) = seq.split_last() else {
+                return Err(TypeError::new("internal error: looping process body must end with receive"));
+            };
+            let snapshot = env.snapshot();
+            let mut checked = Vec::new();
+            for st in init {
+                checked.push(type_check_stmt(st, env, &Type::Unit, msgs, Some(&p.name))?);
+            }
+            env.declare(EXIT_SCOPE.to_string(), Type::Unit);
+            checked.push(type_check_stmt(receive, env, &Type::Unit, msgs, Some(&p.name))?);
+            env.restore(snapshot);
+            let body = StatementD {
+                stmt: Statement::Block { seq: checked },
+                ty: Type::Unit,
+            };
+            check_loop_body(&body, &p.name)?;
+            body
+        }
+    };
     Ok(ProcessDecl {
         name: p.name.clone(),
+        kind: p.kind,
         params: p.params.clone(),
         body: Box::new(body),
     })
@@ -597,6 +675,7 @@ fn type_check_stmt(
                     }
                     env.declare(param_name.clone(), param_ty.clone());
                 }
+                env.declare(SENDER_SCOPE.to_string(), Type::Pid);
                 let body_checked = type_check_stmt(&clause.body, env, expected_return, msgs, current_process)?;
                 env.restore(snapshot);
                 checked_clauses.push(ReceiveClause {
@@ -613,6 +692,14 @@ fn type_check_stmt(
             return Err(TypeError::new(
                 "internal error: Recur is produced by the type checker, not the parser",
             ))
+        }
+        Statement::Exit => {
+            if env.get(EXIT_SCOPE).is_none() {
+                return Err(TypeError::new(
+                    "exit; is only valid inside the clauses of a looping process",
+                ));
+            }
+            Statement::Exit
         }
     };
     Ok(StatementD {
@@ -790,6 +877,7 @@ fn type_check_expr_inner(
             })
         }
         Expr::SelfPid => Ok(Expr::SelfPid),
+        Expr::Sender => Ok(Expr::Sender),
     }
 }
 
@@ -932,6 +1020,15 @@ fn type_check_expr(
             Ok(Type::Pid)
         }
         Expr::SelfPid => Ok(Type::Pid),
+        Expr::Sender => {
+            if env.get(SENDER_SCOPE).is_some() {
+                Ok(Type::Pid)
+            } else {
+                Err(TypeError::new(
+                    "sender is only valid inside the body of a receive clause",
+                ))
+            }
+        }
     }
 }
 

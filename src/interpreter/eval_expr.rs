@@ -33,7 +33,7 @@
 use crate::environment::Environment;
 use crate::ir::ast::{CheckedExpr, Expr, Literal};
 
-use super::exec_stmt::{exec_stmt, Flow};
+use super::exec_stmt::{exec_stmt, Flow, SENDER_BINDING};
 use super::runtime::ProcCtx;
 use super::value::{FnValue, RuntimeError, Value};
 
@@ -190,6 +190,11 @@ pub fn eval_expr(
         }
 
         Expr::SelfPid => Ok(Value::Pid(ctx.pid)),
+
+        // Bound by the enclosing `receive` clause (see `SENDER_BINDING`).
+        Expr::Sender => env.get(SENDER_BINDING).cloned().ok_or_else(|| {
+            RuntimeError::new("sender used outside of a receive clause".to_string())
+        }),
     }
 }
 
@@ -223,6 +228,11 @@ pub fn eval_call(
                 // Rejected statically: only processes may recurse with `Recur`.
                 Flow::Recur(_) => Err(RuntimeError::new(format!(
                     "function '{}' cannot restart a process",
+                    name
+                ))),
+                // Rejected statically: `exit;` only appears in looping-process clauses.
+                Flow::Exit => Err(RuntimeError::new(format!(
+                    "function '{}' cannot stop a process",
                     name
                 ))),
             }

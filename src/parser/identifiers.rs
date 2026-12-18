@@ -8,7 +8,7 @@
 //!   or underscore, followed by letters, digits, or underscores. Rejects
 //!   reserved words (`true`, `false`, `int`, `float`, `bool`, `str`, `void`,
 //!   `return`, and the actor keywords `process`, `spawn`, `send`, `receive`,
-//!   `self`, `pid`).
+//!   `self`, `pid`, `sender`, `exit`).
 //! * [`keyword`] — builds a parser that matches a keyword as a *whole word*,
 //!   so `spawner` or `selfish` are not mistaken for `spawn` / `self`.
 //!
@@ -33,7 +33,7 @@ use nom::{
 /// Reserved words: boolean literals, type names, and actor keywords.
 const RESERVED: &[&str] = &[
     "true", "false", "int", "float", "bool", "str", "void", "return",
-    "process", "spawn", "send", "receive", "self", "pid",
+    "process", "spawn", "send", "receive", "self", "pid", "sender", "exit",
 ];
 
 fn is_ident_char(c: char) -> bool {

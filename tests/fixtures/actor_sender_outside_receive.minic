@@ -1,0 +1,10 @@
+process worker() {
+    receive {
+        ping() => { }
+    }
+}
+
+void main() {
+    pid w = spawn worker();
+    send sender ! ping();
+}

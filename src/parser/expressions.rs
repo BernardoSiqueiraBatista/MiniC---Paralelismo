@@ -8,7 +8,7 @@
 //! * [`parse_call`] — parses a function call `name(arg, …)`; re-used by the
 //!   statement parser to handle call-statements.
 //!
-//! Actor extension: `spawn name(arg, …)` and `self` are atoms. Both keywords
+//! Actor extension: `spawn name(arg, …)`, `self` and `sender` are atoms. Both keywords
 //! are matched as whole words (see [`keyword`]), so `spawner` or `selfish`
 //! still parse as ordinary identifiers.
 //!
@@ -67,6 +67,11 @@ fn self_expr(input: &str) -> IResult<&str, UncheckedExpr> {
     map(preceded(multispace0, keyword("self")), |_| wrap(Expr::SelfPid))(input)
 }
 
+/// Parse `sender`: the pid of the process that sent the message being handled.
+fn sender_expr(input: &str) -> IResult<&str, UncheckedExpr> {
+    map(preceded(multispace0, keyword("sender")), |_| wrap(Expr::Sender))(input)
+}
+
 /// Parse a function call: `identifier ( expr_list )`. Returns (name, args).
 pub fn parse_call(input: &str) -> IResult<&str, (String, Vec<UncheckedExpr>)> {
     let (rest, name) = preceded(multispace0, identifier)(input)?;
@@ -81,11 +86,12 @@ pub fn parse_call(input: &str) -> IResult<&str, (String, Vec<UncheckedExpr>)> {
     Ok((rest, (name.to_string(), args)))
 }
 
-/// Atom: spawn, self, literal, call, array literal, identifier, or parenthesized expression.
+/// Atom: spawn, self, sender, literal, call, array literal, identifier, or parenthesized expression.
 fn atom(input: &str) -> IResult<&str, UncheckedExpr> {
     alt((
         spawn_expr,
         self_expr,
+        sender_expr,
         map(literal, |l| wrap(Expr::Literal(l.into()))),
         map(parse_call, |(name, args)| wrap(Expr::Call { name, args })),
         map(

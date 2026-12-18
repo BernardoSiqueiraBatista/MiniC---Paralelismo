@@ -65,7 +65,7 @@ fn test_consistent_message_signatures_across_processes() {
             receive { ping(pid from, int n) => { } }
         }
         process b() {
-            receive { ping(pid sender, int seq) => { } }
+            receive { ping(pid origin, int seq) => { } }
         }
         void main() {
             pid pa = spawn a();
@@ -549,4 +549,182 @@ fn test_self_call_as_expression_rejected() {
     )
     .unwrap_err();
     assert!(err.message.contains("is a process"), "{}", err.message);
+}
+
+// --- implicit sender ---
+
+#[test]
+fn test_sender_inside_receive_clause_is_pid() {
+    let res = check(
+        r#"
+        process echo() {
+            receive { ping() => { send sender ! pong(); } }
+        }
+        void main() {
+            pid e = spawn echo();
+            send e ! ping();
+            receive { pong() => { pid who = sender; } }
+        }
+        "#,
+    );
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_sender_outside_receive_rejected() {
+    let err = check_fixture("actor_sender_outside_receive.minic").unwrap_err();
+    assert!(err.message.contains("sender"), "{}", err.message);
+}
+
+#[test]
+fn test_sender_in_process_body_outside_clause_rejected() {
+    let err = check(
+        r#"
+        process p() {
+            pid x = sender;
+            receive { ping() => { } }
+        }
+        void main() { }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("sender"), "{}", err.message);
+}
+
+#[test]
+fn test_sender_in_function_called_from_clause_rejected() {
+    let err = check(
+        r#"
+        void reply() { send sender ! pong(); }
+        process p() {
+            receive { ping() => { reply(); } }
+        }
+        void main() {
+            receive { pong() => { } }
+        }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("sender"), "{}", err.message);
+}
+
+#[test]
+fn test_sender_is_not_an_int() {
+    let err = check(
+        r#"
+        void main() {
+            receive { ping() => { int x = sender; } }
+        }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("expected Int"), "{}", err.message);
+}
+
+// --- server declarations ---
+
+#[test]
+fn test_fixture_counter_server_well_typed() {
+    let checked =
+        check_fixture("actor_counter_server.minic").expect("actor_counter_server should type-check");
+    assert_eq!(checked.processes.len(), 1);
+}
+
+#[test]
+fn test_server_state_visible_in_clauses() {
+    let res = check(
+        r#"
+        process acc(int n) {
+            int calls = 0;
+            add(int k) => { n = n + k; calls = calls + 1; }
+            stop() => { exit; }
+        }
+        void main() { pid a = spawn acc(1); send a ! add(2); send a ! stop(); }
+        "#,
+    );
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_exit_outside_server_rejected() {
+    let err = check_fixture("actor_server_exit_misplaced.minic").unwrap_err();
+    assert!(err.message.contains("exit"), "{}", err.message);
+}
+
+#[test]
+fn test_exit_in_main_rejected() {
+    let err = check("void main() { exit; }").unwrap_err();
+    assert!(err.message.contains("exit"), "{}", err.message);
+}
+
+#[test]
+fn test_exit_in_server_init_rejected() {
+    let err = check(
+        r#"
+        process s() {
+            exit;
+            stop() => { }
+        }
+        void main() { }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("exit"), "{}", err.message);
+}
+
+#[test]
+fn test_exit_inside_nested_while_in_server_clause_allowed() {
+    let res = check(
+        r#"
+        process s() {
+            stop(int n) => {
+                while n > 0 { exit; }
+            }
+        }
+        void main() { pid p = spawn s(); send p ! stop(1); }
+        "#,
+    );
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_return_in_server_rejected() {
+    let err = check(
+        r#"
+        process s() {
+            stop() => { return; }
+        }
+        void main() { }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("return"), "{}", err.message);
+}
+
+#[test]
+fn test_recursive_call_in_server_rejected() {
+    let err = check(
+        r#"
+        process s(int n) {
+            inc() => { s(n + 1); }
+        }
+        void main() { }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("loops automatically"), "{}", err.message);
+}
+
+#[test]
+fn test_server_clause_type_errors_still_reported() {
+    let err = check(
+        r#"
+        process s(int n) {
+            inc(int k) => { n = true; }
+        }
+        void main() { }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("assignment to n"), "{}", err.message);
 }

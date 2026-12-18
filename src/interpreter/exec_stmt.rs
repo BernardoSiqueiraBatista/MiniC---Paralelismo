@@ -50,7 +50,14 @@ pub enum Flow {
     Return(Value),
     /// The current process asked to restart itself with these arguments.
     Recur(Vec<Value>),
+    /// A clause of a looping process ran `exit;`: the process stops.
+    Exit,
 }
+
+/// Name under which the pid of the current message's sender is bound while a
+/// `receive` clause runs. `sender` is a reserved word, so it never collides
+/// with a user variable; [`super::eval_expr`] reads it for `Expr::Sender`.
+pub const SENDER_BINDING: &str = "sender";
 
 pub type ExecResult = Result<Flow, RuntimeError>;
 
@@ -177,6 +184,7 @@ pub fn exec_stmt(
                 RtMessage {
                     tag: message.tag.clone(),
                     args: arg_vals?,
+                    from: ctx.pid,
                 },
             );
             Ok(Flow::Normal)
@@ -185,7 +193,8 @@ pub fn exec_stmt(
         // --- Selective blocking receive ---
         Statement::Receive { clauses } => {
             let tags: Vec<String> = clauses.iter().map(|c| c.tag.clone()).collect();
-            let (idx, arg_vals) = ctx.rt.receive(ctx.pid, &tags)?;
+            let (idx, msg) = ctx.rt.receive(ctx.pid, &tags)?;
+            let arg_vals = msg.args;
             let clause = &clauses[idx];
             if arg_vals.len() != clause.params.len() {
                 return Err(RuntimeError::new(format!(
@@ -199,10 +208,19 @@ pub fn exec_stmt(
             for ((param_name, _), val) in clause.params.iter().zip(arg_vals) {
                 env.declare(param_name.clone(), val);
             }
+            // A nested receive rebinds `sender`; restore the outer one after.
+            let outer_sender = env.get(SENDER_BINDING).cloned();
+            env.declare(SENDER_BINDING.to_string(), Value::Pid(msg.from));
             let res = exec_stmt(&clause.body, env, ctx);
             env.remove_new(&outer_keys);
+            if let Some(prev) = outer_sender {
+                env.set(SENDER_BINDING, prev);
+            }
             res
         }
+
+        // --- Stop a looping process ---
+        Statement::Exit => Ok(Flow::Exit),
     }
 }
 

@@ -11,7 +11,8 @@
 //! * [`Statement`] / [`StatementD`] — statements (declarations, assignments,
 //!   `if`, `while`, `return`, blocks).
 //! * [`FunDecl`] — a single function declaration with its body.
-//! * [`ProcessDecl`] — a process (actor) declaration: `process name(params) { … }`.
+//! * [`ProcessDecl`] — a process (actor) declaration: `process name(params) { … }`
+//!   (see [`ProcessKind`] for the looping form).
 //! * [`Message`] / [`ReceiveClause`] — the message sent by `send` and the
 //!   pattern clauses of `receive` (actor extension).
 //! * [`Program`] — the top-level container: function and process declarations.
@@ -126,6 +127,9 @@ pub enum Expr<Ty> {
     },
     /// `self`: the pid of the currently running process.
     SelfPid,
+    /// `sender`: the pid of the process that sent the message being handled.
+    /// Only valid inside the body of a message clause.
+    Sender,
 }
 
 /// A message: `tag(args)`. Built by `send`, matched by `receive` clauses.
@@ -200,6 +204,8 @@ pub enum Statement<Ty> {
         process: String,
         args: Vec<ExprD<Ty>>,
     },
+    /// `exit;`: stop a looping process. Only valid inside the clauses of its body.
+    Exit,
 }
 
 /// A typed parameter: (name, type).
@@ -214,11 +220,25 @@ pub struct FunDecl<Ty> {
     pub body: Box<StatementD<Ty>>,
 }
 
+/// How a process runs its body. Decided by the parser from the body's shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessKind {
+    /// `process name(params) { stmt* }`: the body runs once (or restarts with
+    /// a tail-recursive self-call).
+    Once,
+    /// `process name(params) { init* clause+ }`: the init statements run once,
+    /// then the language repeats the `receive` over the clauses until `exit;`.
+    /// The body is stored as `Block([init..., Receive { clauses }])`, so the
+    /// last statement is always the `Receive`.
+    Loop,
+}
+
 /// A process (actor) declaration: `process name(params) { ... }`.
 /// Processes have no return type and their body is always a block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcessDecl<Ty> {
     pub name: String,
+    pub kind: ProcessKind,
     pub params: Vec<Param>,
     pub body: Box<StatementD<Ty>>,
 }

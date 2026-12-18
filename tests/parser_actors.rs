@@ -119,7 +119,7 @@ fn test_pid_declaration() {
 
 #[test]
 fn test_keyword_prefixes_are_identifiers() {
-    for name in ["spawner", "selfish", "sender", "receiver", "processor", "pids", "self_"] {
+    for name in ["spawner", "selfish", "senders", "receiver", "processor", "pids", "self_"] {
         let (rest, e) = expression(name).unwrap();
         assert_eq!(rest, "", "{}", name);
         assert_eq!(e.exp, Expr::Ident(name.to_string()), "{}", name);
@@ -131,7 +131,7 @@ fn test_keyword_prefix_calls_and_assignments() {
     let (_, e) = expression("spawner(1)").unwrap();
     assert_eq!(e.exp, Expr::Call { name: "spawner".to_string(), args: vec![int(1)] });
 
-    let (_, s) = statement("sender = 1;").unwrap();
+    let (_, s) = statement("senders = 1;").unwrap();
     assert!(matches!(s.stmt, Statement::Assign { .. }));
 
     let (_, s) = statement("receiver(2);").unwrap();
@@ -319,4 +319,82 @@ fn test_type_checker_accepts_actor_fixtures() {
 
     let pingpong = parse_program_file("actor_pingpong.minic");
     assert!(mini_c::semantic::type_check(&pingpong).is_ok());
+}
+
+// --- implicit sender and server declarations (second milestone) ---
+
+#[test]
+fn test_sender_is_an_atom_not_an_identifier() {
+    let (rest, e) = expression("sender").unwrap();
+    assert_eq!(rest, "");
+    assert_eq!(e.exp, Expr::Sender);
+    assert!(mini_c::parser::identifier("sender").is_err());
+}
+
+#[test]
+fn test_send_to_sender() {
+    let (_, s) = statement("send sender ! value(1);").unwrap();
+    match s.stmt {
+        Statement::Send { target, message } => {
+            assert_eq!(target.exp, Expr::Sender);
+            assert_eq!(message.tag, "value");
+        }
+        other => panic!("expected Send, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_exit_statement() {
+    let (rest, s) = statement("exit;").unwrap();
+    assert_eq!(rest, "");
+    assert_eq!(s.stmt, Statement::Exit);
+    assert!(statement("exit").is_err(), "exit needs a terminating ';'");
+}
+
+#[test]
+fn test_process_with_clause_body_is_a_loop() {
+    use mini_c::ir::ast::ProcessKind;
+    let src = "process counter(int n) {
+        int total = 0;
+        inc(int k) => { n = n + k; }
+        stop() => { exit; }
+    }";
+    let (rest, p) = process_decl(src).unwrap();
+    assert_eq!(rest, "");
+    assert_eq!(p.name, "counter");
+    assert_eq!(p.kind, ProcessKind::Loop);
+    assert_eq!(p.params, vec![("n".to_string(), Type::Int)]);
+    let Statement::Block { seq } = &p.body.stmt else { panic!("looping body must be a block") };
+    assert_eq!(seq.len(), 2);
+    assert!(matches!(seq[0].stmt, Statement::Decl { ref name, .. } if name == "total"));
+    match &seq[1].stmt {
+        Statement::Receive { clauses } => {
+            let tags: Vec<&str> = clauses.iter().map(|c| c.tag.as_str()).collect();
+            assert_eq!(tags, vec!["inc", "stop"]);
+        }
+        other => panic!("expected Receive, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_process_without_top_level_clauses_runs_once() {
+    use mini_c::ir::ast::ProcessKind;
+    let (_, p) = process_decl("process s() { int x = 0; }").unwrap();
+    assert_eq!(p.kind, ProcessKind::Once);
+    let (_, p) = process_decl("process s() { receive { ping() => { } } }").unwrap();
+    assert_eq!(p.kind, ProcessKind::Once, "an explicit receive is the old, run-once form");
+}
+
+#[test]
+fn test_server_is_a_valid_identifier() {
+    let (_, prog) = all_consuming(program)("process server() { } void main() { }").unwrap();
+    assert_eq!(prog.processes[0].name, "server");
+}
+
+#[test]
+fn test_fixture_counter_server_parses_as_loop() {
+    use mini_c::ir::ast::ProcessKind;
+    let prog = parse_program_file("actor_counter_server.minic");
+    assert_eq!(prog.processes.len(), 1);
+    assert_eq!(prog.processes[0].kind, ProcessKind::Loop);
 }

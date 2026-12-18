@@ -627,3 +627,141 @@ fn test_two_instances_of_same_process_talk_to_each_other() {
     let res = run(src);
     assert!(res.is_ok(), "{:?}", res.err());
 }
+
+// --- implicit sender and server declarations (second milestone) ---
+
+#[test]
+fn test_run_fixture_actor_counter_server() {
+    let res = run_fixture("actor_counter_server.minic");
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_run_fixture_actor_pingpong_sender() {
+    let res = run_fixture("actor_pingpong_sender.minic");
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_sender_is_the_pid_of_the_sending_process() {
+    // The echo server replies to `sender`; main checks the reply carries the
+    // server's pid (the server reports `self`) and that main receives it.
+    let src = r#"
+        process echo() {
+            who() => { send sender ! me(self); }
+        }
+        void main() {
+            pid e = spawn echo();
+            send e ! who();
+            receive {
+                me(pid p) => {
+                    if p != e {
+                        int[] fail = [0];
+                        int boom = fail[99];
+                    }
+                    if sender != e {
+                        int[] fail2 = [0];
+                        int boom2 = fail2[99];
+                    }
+                }
+            }
+        }
+    "#;
+    let res = run(src);
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_nested_receive_restores_outer_sender() {
+    // a sends `outer()` to main; while handling it, main receives `inner()`
+    // from b. After the inner receive, `sender` must be a again.
+    let src = r#"
+        process a(pid m) { send m ! outer(); }
+        process b(pid m) {
+            receive { go() => { send m ! inner(); } }
+        }
+        void main() {
+            pid pb = spawn b(self);
+            pid pa = spawn a(self);
+            receive {
+                outer() => {
+                    send pb ! go();
+                    receive { inner() => { } }
+                    if sender != pa {
+                        int[] fail = [0];
+                        int boom = fail[99];
+                    }
+                }
+            }
+        }
+    "#;
+    let res = run(src);
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_server_state_persists_and_init_runs_once() {
+    // `calls` is declared in the init part; if init ran again per message it
+    // would be reset to 0 and the reply would be 1, not 3.
+    let src = r#"
+        process acc(int n) {
+            int calls = 0;
+            add(int k) => { n = n + k; calls = calls + 1; }
+            get() => { send sender ! state(n, calls); }
+            stop() => { exit; }
+        }
+        void main() {
+            pid a = spawn acc(10);
+            send a ! add(1);
+            send a ! add(2);
+            send a ! add(3);
+            send a ! get();
+            receive {
+                state(int total, int calls) => {
+                    if total != 16 or calls != 3 {
+                        int[] fail = [0];
+                        int boom = fail[99];
+                    }
+                }
+            }
+            send a ! stop();
+        }
+    "#;
+    let res = run(src);
+    assert!(res.is_ok(), "{:?}", res.err());
+}
+
+#[test]
+fn test_exit_stops_the_server_loop() {
+    // After `stop()`, the server has finished: the later `get()` is dropped,
+    // so main waits forever and the runtime reports a deadlock.
+    let src = r#"
+        process s() {
+            get() => { send sender ! reply(); }
+            stop() => { exit; }
+        }
+        void main() {
+            pid p = spawn s();
+            send p ! stop();
+            send p ! get();
+            receive { reply() => { } }
+        }
+    "#;
+    let err = run(src).unwrap_err();
+    assert!(err.contains("deadlock"), "{}", err);
+}
+
+#[test]
+fn test_idle_server_shuts_down_when_main_ends() {
+    let src = r#"
+        process s() {
+            ping() => { }
+        }
+        void main() {
+            pid p = spawn s();
+            send p ! ping();
+        }
+    "#;
+    let res = run(src);
+    assert!(res.is_ok(), "{:?}", res.err());
+}

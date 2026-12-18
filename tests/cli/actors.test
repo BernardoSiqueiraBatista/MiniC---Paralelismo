@@ -93,3 +93,23 @@ b
 a
 6
 >=0
+
+# --run executes the counter written as a looping process (hidden loop + sender) (0 + 5 + 2 = 7)
+$ ./target/debug/mini_c --run tests/fixtures/actor_counter_server.minic
+7
+>=0
+
+# --run executes four ping-pong pairs where the ponger replies to `sender`
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_sender.minic
+2000
+>=0
+
+# --check rejects exit; outside the clauses of a looping process
+$ ./target/debug/mini_c --check tests/fixtures/actor_server_exit_misplaced.minic
+>2 /only valid inside the clauses of a looping process/
+>=1
+
+# --check rejects sender outside of a receive clause
+$ ./target/debug/mini_c --check tests/fixtures/actor_sender_outside_receive.minic
+>2 /only valid inside the body of a receive clause/
+>=1

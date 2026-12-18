@@ -51,7 +51,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 
-use crate::ir::ast::{CheckedProcessDecl, CheckedProgram};
+use crate::environment::Environment;
+use crate::ir::ast::{CheckedProcessDecl, CheckedProgram, ProcessKind, Statement};
 
 use super::exec_stmt::{exec_stmt, Flow};
 use super::value::{RuntimeError, Value};
@@ -70,6 +71,8 @@ const ACTOR_STACK_SIZE: usize = 8 * 1024 * 1024;
 pub struct RtMessage {
     pub tag: String,
     pub args: Vec<Value>,
+    /// Pid of the process that sent the message (read with `sender`).
+    pub from: Pid,
 }
 
 /// Lifecycle state of an actor process.
@@ -257,8 +260,8 @@ impl Runtime {
     /// whose tag is in `tags`, sleeping on `me`'s `Condvar` until one arrives
     /// or quiescence is reached.
     ///
-    /// Returns `(clause_index, message_args)`.
-    pub fn receive(&self, me: Pid, tags: &[String]) -> Result<(usize, Vec<Value>), RuntimeError> {
+    /// Returns `(clause_index, message)`; the message carries its sender.
+    pub fn receive(&self, me: Pid, tags: &[String]) -> Result<(usize, RtMessage), RuntimeError> {
         let mut guard = self.lock_state();
         loop {
             let st = &mut *guard;
@@ -271,7 +274,7 @@ impl Runtime {
                     st.waiting -= 1;
                 }
                 let idx = tags.iter().position(|t| *t == msg.tag).unwrap();
-                return Ok((idx, msg.args));
+                return Ok((idx, msg));
             }
 
             if !st.shutdown {
@@ -393,6 +396,9 @@ fn run_process(rt: Arc<Runtime>, pid: Pid, decl: CheckedProcessDecl, args: Vec<V
         let mut env = super::base_env(&rt.program);
         // Bindings shared by every iteration: stdlib + user functions only.
         let base = env.snapshot();
+        if decl.kind == ProcessKind::Loop {
+            return run_loop(&decl, &mut env, &ctx, args);
+        }
         let mut args = args;
         // Erlang-style server loop: when the body ends with a tail-recursive
         // self-call (`counter(n + k);`), restart the body with the new
@@ -405,7 +411,7 @@ fn run_process(rt: Arc<Runtime>, pid: Pid, decl: CheckedProcessDecl, args: Vec<V
             }
             match exec_stmt(&decl.body, &mut env, &ctx)? {
                 Flow::Recur(next_args) => args = next_args,
-                Flow::Normal | Flow::Return(_) => return Ok(()),
+                Flow::Normal | Flow::Return(_) | Flow::Exit => return Ok(()),
             }
         }
     }));
@@ -414,4 +420,39 @@ fn run_process(rt: Arc<Runtime>, pid: Pid, decl: CheckedProcessDecl, args: Vec<V
         Err(_) => Err(RuntimeError::new("internal panic in process")),
     };
     rt.finish(pid, result);
+}
+
+/// Run a looping process (`process p() { init* clause+ }`): bind the arguments, run the init statements
+/// once, then repeat the final `receive` in the same environment, so the
+/// state (parameters and init variables) persists between messages. Stops
+/// when a clause runs `exit;`.
+fn run_loop(
+    decl: &CheckedProcessDecl,
+    env: &mut Environment<Value>,
+    ctx: &ProcCtx,
+    args: Vec<Value>,
+) -> Result<(), RuntimeError> {
+    for ((name, _), val) in decl.params.iter().zip(args) {
+        env.declare(name.clone(), val);
+    }
+    let Statement::Block { seq } = &decl.body.stmt else {
+        return Err(RuntimeError::new("internal error: looping process body must be a block"));
+    };
+    let Some((receive, init)) = seq.split_last() else {
+        return Err(RuntimeError::new("internal error: looping process body must end with receive"));
+    };
+    for st in init {
+        match exec_stmt(st, env, ctx)? {
+            Flow::Normal => {}
+            // Return and Recur are rejected by the type checker; Exit
+            // cannot appear in the init statements.
+            _ => return Ok(()),
+        }
+    }
+    loop {
+        match exec_stmt(receive, env, ctx)? {
+            Flow::Normal => {}
+            Flow::Exit | Flow::Return(_) | Flow::Recur(_) => return Ok(()),
+        }
+    }
 }

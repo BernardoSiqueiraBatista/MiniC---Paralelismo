@@ -118,3 +118,31 @@ fn test_cli_run_actor_peers_deterministic_output() {
     let expected = "b\n1\na\n2\nb\n3\na\n4\nb\n5\na\n6\n";
     assert_eq!(stdout, expected);
 }
+
+#[test]
+fn test_cli_run_actor_counter_server_prints_7() {
+    let (code, stdout, stderr) = run_cli("--run", "actor_counter_server.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    assert_eq!(stdout, "7\n");
+}
+
+#[test]
+fn test_cli_run_actor_pingpong_sender_prints_2000() {
+    let (code, stdout, stderr) = run_cli("--run", "actor_pingpong_sender.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    assert_eq!(stdout, "2000\n");
+}
+
+#[test]
+fn test_cli_check_exit_outside_server_exits_1() {
+    let (code, _stdout, stderr) = run_cli("--check", "actor_server_exit_misplaced.minic");
+    assert_eq!(code, 1);
+    assert!(stderr.contains("only valid inside the clauses of a looping process"), "stderr: {}", stderr);
+}
+
+#[test]
+fn test_cli_check_sender_outside_receive_exits_1() {
+    let (code, _stdout, stderr) = run_cli("--check", "actor_sender_outside_receive.minic");
+    assert_eq!(code, 1);
+    assert!(stderr.contains("only valid inside the body of a receive clause"), "stderr: {}", stderr);
+}
