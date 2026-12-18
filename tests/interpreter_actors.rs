@@ -330,90 +330,6 @@ fn test_parallel_workers_sum_of_squares() {
     assert!(res.is_ok(), "{:?}", res.err());
 }
 
-// --- Tail-recursive processes (Erlang-style server loop) ---
-
-#[test]
-fn test_run_fixture_actor_counter_recursive() {
-    let res = run_fixture("actor_counter_recursive.minic");
-    assert!(res.is_ok(), "{:?}", res.err());
-}
-
-#[test]
-fn test_recursive_process_keeps_pid_and_mailbox() {
-    // The process restarts but keeps its pid (`self`) and its mailbox: the
-    // three `ping`s are all sent before it restarts the first time.
-    let src = r#"
-        process echo(int round, pid parent) {
-            receive {
-                ping() => {
-                    send parent ! pong(self, round);
-                    echo(round + 1, parent);
-                }
-                stop() => { }
-            }
-        }
-        void main() {
-            pid e = spawn echo(0, self);
-            send e ! ping();
-            send e ! ping();
-            send e ! ping();
-            int got = 0;
-            while got < 3 {
-                receive {
-                    pong(pid from, int round) => {
-                        if from != e or round != got {
-                            int[] f = [0];
-                            int b = f[99];
-                        }
-                        got = got + 1;
-                    }
-                }
-            }
-            send e ! stop();
-        }
-    "#;
-    let res = run(src);
-    assert!(res.is_ok(), "{:?}", res.err());
-}
-
-#[test]
-fn test_recursive_process_does_not_grow_stack() {
-    // 200_000 restarts would overflow the stack if each self-call nested a
-    // Rust call; the runtime restarts the body in a loop instead.
-    let src = r#"
-        process countdown(int n, pid parent) {
-            if n == 0 {
-                send parent ! finished();
-            } else {
-                countdown(n - 1, parent);
-            }
-        }
-        void main() {
-            pid c = spawn countdown(200000, self);
-            receive { finished() => { print("ok"); } }
-        }
-    "#;
-    let res = run(src);
-    assert!(res.is_ok(), "{:?}", res.err());
-}
-
-#[test]
-fn test_idle_recursive_server_shuts_down_when_main_ends() {
-    let src = r#"
-        process server(int n) {
-            receive {
-                inc() => { server(n + 1); }
-            }
-        }
-        void main() {
-            pid s = spawn server(0);
-            send s ! inc();
-        }
-    "#;
-    let res = run(src);
-    assert!(res.is_ok(), "{:?}", res.err());
-}
-
 // --- Parallel execution and message-heavy fixtures ---
 
 #[test]
@@ -505,8 +421,8 @@ fn test_cpu_bound_workers_run_in_parallel() {
 // --- Two spawned processes talking to each other ---
 
 #[test]
-fn test_run_fixture_actor_pingpong_recursive() {
-    let res = run_fixture("actor_pingpong_recursive.minic");
+fn test_run_fixture_actor_pingpong_loop() {
+    let res = run_fixture("actor_pingpong_loop.minic");
     assert!(res.is_ok(), "{:?}", res.err());
 }
 
@@ -523,29 +439,30 @@ fn test_two_different_processes_exchange_rounds() {
     // report to `main` how many rounds they took part in.
     let src = r#"
         process pong(int served, pid parent) {
-            receive {
-                ping(pid from, int round) => {
-                    send from ! pong(self, round);
-                    pong(served + 1, parent);
-                }
-                done() => { send parent ! served_total(served); }
+            ping(pid from, int round) => {
+                send from ! pong(self, round);
+                served = served + 1;
+            }
+            done() => {
+                send parent ! served_total(served);
+                exit;
             }
         }
 
         process ping(pid partner, int round, int rounds, pid parent) {
-            if round == rounds {
-                send partner ! done();
-                send parent ! pinged(round);
-            } else {
-                send partner ! ping(self, round);
-                receive {
-                    pong(pid from, int n) => {
-                        if from != partner or n != round {
-                            int[] f = [0];
-                            int b = f[99];
-                        }
-                        ping(partner, round + 1, rounds, parent);
-                    }
+            send partner ! ping(self, round);
+            pong(pid from, int n) => {
+                if from != partner or n != round {
+                    int[] f = [0];
+                    int b = f[99];
+                }
+                round = round + 1;
+                if round == rounds {
+                    send partner ! done();
+                    send parent ! pinged(round);
+                    exit;
+                } else {
+                    send partner ! ping(self, round);
                 }
             }
         }
@@ -580,25 +497,23 @@ fn test_two_instances_of_same_process_talk_to_each_other() {
     // last ball and `b` is the one told to stop.
     let src = r#"
         process peer(int limit, pid parent) {
-            receive {
-                meet(pid other) => {
-                    send other ! ball(self, 1);
-                    peer(limit, parent);
+            meet(pid other) => { send other ! ball(self, 1); }
+            ball(pid from, int n) => {
+                if from == self {
+                    int[] f = [0];
+                    int b = f[99];
                 }
-                ball(pid from, int n) => {
-                    if from == self {
-                        int[] f = [0];
-                        int b = f[99];
-                    }
-                    if n < limit {
-                        send from ! ball(self, n + 1);
-                        peer(limit, parent);
-                    } else {
-                        send from ! stop();
-                        send parent ! last(self, n);
-                    }
+                if n < limit {
+                    send from ! ball(self, n + 1);
+                } else {
+                    send from ! stop();
+                    send parent ! last(self, n);
+                    exit;
                 }
-                stop() => { send parent ! stopped(self); }
+            }
+            stop() => {
+                send parent ! stopped(self);
+                exit;
             }
         }
 

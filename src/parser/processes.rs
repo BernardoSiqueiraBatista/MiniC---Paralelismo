@@ -12,7 +12,7 @@
 //!     those clauses, so the programmer writes no `while running` and no
 //!     recursive call;
 //!   - any other body is an ordinary block, [`ProcessKind::Once`]: it runs
-//!     once (or restarts through a tail-recursive self-call).
+//!     once.
 //!
 //! # Design Decisions
 //!

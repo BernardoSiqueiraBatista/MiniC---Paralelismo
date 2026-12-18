@@ -14,9 +14,9 @@ Peso: Bernardo 2x, Danilo x, Ton x.
 | Etapa | Onde | Estado |
 |-------|------|--------|
 | Parser (`process`, `spawn`, `send`, `receive`, `self`) | `src/parser/` | Pronto |
-| Type checker (tipo `Process`, tabela global de mensagens, recursão de cauda) | `src/semantic/type_checker.rs` | Pronto |
+| Type checker (tipo `Process`, tabela global de mensagens) | `src/semantic/type_checker.rs` | Pronto |
 | Runtime (uma thread do SO por processo, mailbox + `Condvar`, detecção de deadlock) | `src/interpreter/runtime.rs` | Pronto |
-| Recursão de cauda (`Statement::Recur` / `Flow::Recur`) | commit `936a8fd` | Pronto |
+| Recursão de cauda (`Statement::Recur` / `Flow::Recur`) | commit `936a8fd` | Removida nesta entrega: o laço escondido a substituiu |
 | TAC | `src/ir/tac.rs`, `src/codegen/tac_code_gen.rs` | Só funções simples |
 
 ### Decisão sobre o runtime (proposta)
@@ -143,9 +143,24 @@ Relacionar cada linha com as instruções de `src/ir/tac.rs`.
 - [x] Remetente implícito (Bernardo): `sender`, fixtures `actor_counter_server.minic` e `actor_pingpong_sender.minic`
 - [x] Loop do servidor escondido (Bernardo): um `process` cujo corpo é uma lista de cláusulas (`process nome(params) { init* cláusulas+ }`) repete o `receive` sozinho; `exit;` encerra. Design em `docs/superpowers/specs/2026-12-18-server-loop-design.md`
 - [x] Benchmark de paralelismo e decisão do runtime (Danilo): `bench/`, `docs/10-runtime-benchmarks.md`, decisão de manter `std::thread`
-- [x] Programas com dois spawns + testes CLI: `actor_pingpong_pairs`, `actor_peers`, `actor_pingpong_recursive` (feitos pelo Danilo); `actor_pingpong_sender` usa o remetente implícito
+- [x] Programas com dois spawns + testes CLI: `actor_pingpong_pairs`, `actor_peers`, `actor_pingpong_loop` (feitos pelo Danilo, depois reescritos como processos com laço); `actor_pingpong_sender` usa o remetente implícito
 - [x] Pesquisa RISC-V: `docs/11-riscv.md` (feita pelo Danilo)
 - [x] Docs atualizados: `01-language`, `02-pipeline`, `05-type-checker`, `06-interpreter`
 - [ ] PR da entrega aberto (Bernardo)
 
 Fora do escopo: `tests/tac_gen.rs::test_if_else_with_relational_condition` falha no código-base de TAC, que o projeto não pede; já falhava antes desta entrega.
+
+## O que mudou em relação ao plano
+
+- **Sem a palavra `server`.** O laço escondido ficou na própria declaração: um
+  `process` cujo corpo é uma lista de cláusulas repete o `receive` sozinho, e
+  `exit;` encerra. Um `process` com corpo normal roda uma vez.
+- **Recursão de cauda removida.** Com o laço no runtime, chamar o próprio
+  processo (`counter(n + k);`) deixou de ter função e agora é erro de tipo
+  ("use spawn"). Saíram `Statement::Recur`, `Flow::Recur` e
+  `check_tail_recursion`; as fixtures que usavam recursão foram reescritas no
+  formato novo, com a mesma saída (`actor_counter_recursive` saiu, por
+  repetir `actor_counter_server`).
+- **TAC e RISC-V** ficaram fora da apresentação: o projeto não pede geração
+  de código. A pesquisa continua em `docs/11-riscv.md`.
+

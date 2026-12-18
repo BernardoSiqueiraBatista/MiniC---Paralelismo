@@ -91,3 +91,12 @@ o próprio `process` decide pelo formato do corpo:
 Internamente nada mudou além dos nomes: `server_decl` virou parte de
 `process_decl`, `run_server` virou `run_loop`, `check_server_body` virou
 `check_loop_body`. As seções acima descrevem a primeira versão, com `server`.
+
+## Revisão 2 (2026-12-18): recursão de cauda removida
+
+Com o laço escondido, a recursão de cauda ficou redundante e saiu da
+linguagem: `Statement::Recur`, `Flow::Recur` e `check_tail_recursion` foram
+removidos, e um processo que chama a si mesmo recebe o erro comum de chamar
+processo como função ("use spawn"). O `ProcessKind::Once` passa a rodar o
+corpo uma única vez.
+

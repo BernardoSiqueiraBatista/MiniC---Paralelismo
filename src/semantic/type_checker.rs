@@ -246,66 +246,16 @@ fn collect_messages(s: &UncheckedStmt, table: &mut MessageTable) -> Result<(), T
         | Statement::Call { .. }
         | Statement::Return(_)
         | Statement::Send { .. }
-        | Statement::Recur { .. }
-        | Statement::Exit => Ok(()),
-    }
-}
-
-/// Verify that every `Recur` (self-call of a process) is in tail position:
-/// it must be the last statement executed by the process body.
-///
-/// Tail position propagates into the last statement of a block, both
-/// branches of an `if`, and every clause body of a `receive`. It never
-/// propagates into a `while` body, since the loop would run again afterwards.
-/// This guarantees that the runtime can restart the process instead of
-/// nesting calls, so a server can loop forever without growing the stack.
-fn check_tail_recursion(s: &CheckedStmt, in_tail: bool, process: &str) -> Result<(), TypeError> {
-    match &s.stmt {
-        Statement::Recur { .. } if !in_tail => Err(TypeError::new(format!(
-            "recursive call to process '{}' must be its last statement (tail position)",
-            process
-        ))),
-        Statement::Block { seq } => {
-            let last = seq.len().saturating_sub(1);
-            seq.iter()
-                .enumerate()
-                .try_for_each(|(i, st)| check_tail_recursion(st, in_tail && i == last, process))
-        }
-        Statement::If {
-            then_branch,
-            else_branch,
-            ..
-        } => {
-            check_tail_recursion(then_branch, in_tail, process)?;
-            if let Some(eb) = else_branch {
-                check_tail_recursion(eb, in_tail, process)?;
-            }
-            Ok(())
-        }
-        Statement::While { body, .. } => check_tail_recursion(body, false, process),
-        Statement::Receive { clauses } => clauses
-            .iter()
-            .try_for_each(|c| check_tail_recursion(&c.body, in_tail, process)),
-        Statement::Recur { .. }
-        | Statement::Decl { .. }
-        | Statement::Assign { .. }
-        | Statement::Call { .. }
-        | Statement::Return(_)
-        | Statement::Send { .. }
         | Statement::Exit => Ok(()),
     }
 }
 
 /// A looping process repeats its `receive` automatically, so its body must
-/// not `return` and must not call itself: both would fight the implicit loop.
+/// not `return`: that would fight the implicit loop (use `exit;`).
 fn check_loop_body(s: &CheckedStmt, process: &str) -> Result<(), TypeError> {
     match &s.stmt {
         Statement::Return(_) => Err(TypeError::new(format!(
             "process '{}' repeats its clauses automatically; use exit; instead of return",
-            process
-        ))),
-        Statement::Recur { .. } => Err(TypeError::new(format!(
-            "process '{}' loops automatically over its clauses; remove the recursive call",
             process
         ))),
         Statement::Block { seq } => seq.iter().try_for_each(|st| check_loop_body(st, process)),
@@ -332,8 +282,7 @@ fn check_loop_body(s: &CheckedStmt, process: &str) -> Result<(), TypeError> {
     }
 }
 
-/// Check arity and argument types of a process instantiation (`spawn p(args)`
-/// or a tail-recursive `p(args);` inside process `p`).
+/// Check arity and argument types of a process instantiation (`spawn p(args)`).
 fn check_process_args(
     process: &str,
     args: &[CheckedExpr],
@@ -395,7 +344,7 @@ fn type_check_fun_decl(
         }
         env.declare(name.clone(), ty.clone());
     }
-    let body = type_check_stmt(&f.body, env, &f.return_type, msgs, None)?;
+    let body = type_check_stmt(&f.body, env, &f.return_type, msgs)?;
     Ok(FunDecl {
         name: f.name.clone(),
         params: f.params.clone(),
@@ -429,9 +378,7 @@ fn type_check_process_decl(
     }
     let body = match p.kind {
         ProcessKind::Once => {
-            let body = type_check_stmt(&p.body, env, &Type::Unit, msgs, Some(&p.name))?;
-            check_tail_recursion(&body, true, &p.name)?;
-            body
+            type_check_stmt(&p.body, env, &Type::Unit, msgs)?
         }
         ProcessKind::Loop => {
             // Only the clauses of the process's implicit receive may use `exit;`:
@@ -445,10 +392,10 @@ fn type_check_process_decl(
             let snapshot = env.snapshot();
             let mut checked = Vec::new();
             for st in init {
-                checked.push(type_check_stmt(st, env, &Type::Unit, msgs, Some(&p.name))?);
+                checked.push(type_check_stmt(st, env, &Type::Unit, msgs)?);
             }
             env.declare(EXIT_SCOPE.to_string(), Type::Unit);
-            checked.push(type_check_stmt(receive, env, &Type::Unit, msgs, Some(&p.name))?);
+            checked.push(type_check_stmt(receive, env, &Type::Unit, msgs)?);
             env.restore(snapshot);
             let body = StatementD {
                 stmt: Statement::Block { seq: checked },
@@ -471,7 +418,6 @@ fn type_check_stmt(
     env: &mut Environment<Type>,
     expected_return: &Type,
     msgs: &MessageTable,
-    current_process: Option<&str>,
 ) -> Result<CheckedStmt, TypeError> {
     let stmt = match &s.stmt {
         Statement::Decl { name, ty, init } => {
@@ -507,7 +453,7 @@ fn type_check_stmt(
             let snapshot = env.snapshot();
             let mut checked = Vec::new();
             for st in seq {
-                checked.push(type_check_stmt(st, env, expected_return, msgs, current_process)?);
+                checked.push(type_check_stmt(st, env, expected_return, msgs)?);
             }
             env.restore(snapshot);
             Statement::Block { seq: checked }
@@ -518,21 +464,10 @@ fn type_check_stmt(
                 .map(|a| type_check_expr_to_typed(a, env))
                 .collect();
             let args_checked = args_checked?;
-            if current_process == Some(name.as_str()) {
-                // `counter(n + k);` inside process `counter`: a tail-recursive
-                // restart of the same process (same pid and mailbox).
-                // Tail position is verified afterwards by `check_tail_recursion`.
-                check_process_args(name, &args_checked, env)?;
-                Statement::Recur {
-                    process: name.clone(),
-                    args: args_checked,
-                }
-            } else {
-                check_call(name, &args_checked, env)?;
-                Statement::Call {
-                    name: name.clone(),
-                    args: args_checked,
-                }
+            check_call(name, &args_checked, env)?;
+            Statement::Call {
+                name: name.clone(),
+                args: args_checked,
             }
         }
         Statement::If {
@@ -547,10 +482,10 @@ fn type_check_stmt(
                     cond_checked.ty
                 )));
             }
-            let then_checked = type_check_stmt(then_branch, env, expected_return, msgs, current_process)?;
+            let then_checked = type_check_stmt(then_branch, env, expected_return, msgs)?;
             let else_checked = else_branch
                 .as_ref()
-                .map(|e| type_check_stmt(e, env, expected_return, msgs, current_process))
+                .map(|e| type_check_stmt(e, env, expected_return, msgs))
                 .transpose()?;
             Statement::If {
                 cond: Box::new(cond_checked),
@@ -566,7 +501,7 @@ fn type_check_stmt(
                     cond_checked.ty
                 )));
             }
-            let body_checked = type_check_stmt(body, env, expected_return, msgs, current_process)?;
+            let body_checked = type_check_stmt(body, env, expected_return, msgs)?;
             Statement::While {
                 cond: Box::new(cond_checked),
                 body: Box::new(body_checked),
@@ -676,7 +611,7 @@ fn type_check_stmt(
                     env.declare(param_name.clone(), param_ty.clone());
                 }
                 env.declare(SENDER_SCOPE.to_string(), Type::Pid);
-                let body_checked = type_check_stmt(&clause.body, env, expected_return, msgs, current_process)?;
+                let body_checked = type_check_stmt(&clause.body, env, expected_return, msgs)?;
                 env.restore(snapshot);
                 checked_clauses.push(ReceiveClause {
                     tag: clause.tag.clone(),
@@ -687,11 +622,6 @@ fn type_check_stmt(
             Statement::Receive {
                 clauses: checked_clauses,
             }
-        }
-        Statement::Recur { .. } => {
-            return Err(TypeError::new(
-                "internal error: Recur is produced by the type checker, not the parser",
-            ))
         }
         Statement::Exit => {
             if env.get(EXIT_SCOPE).is_none() {

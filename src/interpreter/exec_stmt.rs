@@ -9,9 +9,8 @@
 //!   * `Ok(Flow::Normal)` — the statement completed normally.
 //!   * `Ok(Flow::Return(value))` — a `return` statement was hit; the value is
 //!     propagated up to the caller (`eval_call` in `eval_expr`).
-//!   * `Ok(Flow::Recur(args))` — a process called itself in tail position
-//!     (`counter(n + k);`); propagated up to `run_process`, which restarts the
-//!     process body with `args` (same pid, same mailbox).
+//!   * `Ok(Flow::Exit)` — a clause of a looping process ran `exit;`;
+//!     propagated up to `run_loop`, which stops the process.
 //!   * `Err(RuntimeError)` — a runtime error occurred.
 //!
 //! Also defines [`Flow`] and `ExecResult`, the return type alias used throughout.
@@ -20,8 +19,8 @@
 //!
 //! ## `Flow` to signal early exit
 //!
-//! Statements do not inherently produce values, but a `return` (or a
-//! tail-recursive process restart) must pass through potentially many levels
+//! Statements do not inherently produce values, but a `return` (or an
+//! `exit;` in a looping process) must pass through potentially many levels
 //! of nested `exec_stmt` calls (blocks inside `if`s inside `receive` clauses,
 //! etc.). Every compound statement stops and propagates any non-`Normal`
 //! `Flow` immediately.
@@ -48,8 +47,6 @@ pub enum Flow {
     Normal,
     /// A `return` was executed with this value.
     Return(Value),
-    /// The current process asked to restart itself with these arguments.
-    Recur(Vec<Value>),
     /// A clause of a looping process ran `exit;`: the process stops.
     Exit,
 }
@@ -152,15 +149,6 @@ pub fn exec_stmt(
                 args.iter().map(|a| eval_expr(a, env, ctx)).collect();
             eval_call(name, arg_vals?, env, ctx)?;
             Ok(Flow::Normal)
-        }
-
-        // --- Tail-recursive process restart: `counter(n + k);` ---
-        // Arguments are evaluated now; the restart itself happens in
-        // `run_process`, after every enclosing statement has unwound.
-        Statement::Recur { args, .. } => {
-            let arg_vals: Result<Vec<Value>, RuntimeError> =
-                args.iter().map(|a| eval_expr(a, env, ctx)).collect();
-            Ok(Flow::Recur(arg_vals?))
         }
 
         // --- Asynchronous message send ---

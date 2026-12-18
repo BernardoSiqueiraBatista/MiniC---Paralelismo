@@ -47,6 +47,7 @@ Expr::Add(left, right)       -- left + right
 Expr::Mul(left, right)       -- left * right
 Expr::Call { name, args }    -- a function call
 Expr::Index { base, index }  -- base[index]
+Expr::Spawn { process, args } -- spawn p(args)   (actor nodes: see below)
 ```
 
 ### `ExprD` — an expression *with a decoration*
@@ -81,15 +82,50 @@ struct FunDecl<Ty> {
 }
 ```
 
+### `ProcessDecl` — a process (actor) declaration
+
+```rust
+struct ProcessDecl<Ty> {
+    name:   String,
+    kind:   ProcessKind,           // Once or Loop
+    params: Vec<(String, Type)>,
+    body:   Box<StatementD<Ty>>,   // always a block
+}
+
+enum ProcessKind {
+    Once,   // ordinary body: runs once
+    Loop,   // body made of clauses: the runtime repeats its receive
+}
+```
+
+The parser picks the kind from the shape of the body. A `Loop` body is stored
+as `Block([init..., Receive { clauses }])`, the same nodes a hand-written
+process would use, so later phases need no special node for it.
+
 ### `Program` — the whole program
 
 ```rust
 struct Program<Ty> {
     functions: Vec<FunDecl<Ty>>,
+    processes: Vec<ProcessDecl<Ty>>,
 }
 ```
 
-A program is just a list of function declarations.
+A program is a list of function declarations and a list of process
+declarations, each in source order.
+
+### Actor nodes
+
+| Source | Node |
+|--------|------|
+| `pid` type | `Type::Pid` |
+| `spawn p(args)` | `Expr::Spawn { process, args }` |
+| `self` | `Expr::SelfPid` |
+| `sender` | `Expr::Sender` |
+| `send e ! tag(args);` | `Statement::Send { target, message: Message { tag, args } }` |
+| `receive { tag(params) => block ... }` | `Statement::Receive { clauses: Vec<ReceiveClause> }` |
+| `tag(params) => block` | `ReceiveClause { tag, params, body }` |
+| `exit;` | `Statement::Exit` |
 
 ---
 

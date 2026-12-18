@@ -225,11 +225,6 @@ pub fn eval_call(
             match result? {
                 Flow::Return(v) => Ok(v),
                 Flow::Normal => Ok(Value::Void),
-                // Rejected statically: only processes may recurse with `Recur`.
-                Flow::Recur(_) => Err(RuntimeError::new(format!(
-                    "function '{}' cannot restart a process",
-                    name
-                ))),
                 // Rejected statically: `exit;` only appears in looping-process clauses.
                 Flow::Exit => Err(RuntimeError::new(format!(
                     "function '{}' cannot stop a process",

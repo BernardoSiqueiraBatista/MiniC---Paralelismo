@@ -183,39 +183,40 @@ static typing and runtime execution are described in
 
 ```
 program      := (fun_decl | process_decl)*          // any order
-process_decl := 'process' ident '(' params ')' block // no return type; body must be a block
+process_decl := 'process' ident '(' params ')' process_body   // no return type
+process_body := '{' statement* clause+ '}'          // looping process (tried first)
+              | block                               // run-once process
 expr        += 'spawn' ident '(' args ')'           // evaluates to a pid
              | 'self'                               // pid of the current process
+             | 'sender'                             // pid of the sender of the current message
 stmt        += 'send' expr '!' ident '(' args ')' ';'   // asynchronous
              | 'receive' '{' clause+ '}'            // blocking; no ';'
+             | 'exit' ';'                           // stops a looping process
 clause       := ident '(' params ')' '=>' block
 type        += 'pid' | 'pid[]' | 'pid[][]'
 ```
 
-New reserved words: `process`, `spawn`, `send`, `receive`, `self`, `pid`.
+Reserved words added by actors: `process`, `spawn`, `send`, `receive`,
+`self`, `sender`, `exit`, `pid`.
 
-Example (`tests/fixtures/actor_counter.minic`):
+Example (`tests/fixtures/actor_counter_server.minic`):
 
 ```c
-process counter(int start) {
-    int n = start;
-    bool running = true;
-    while running {
-        receive {
-            inc(int k) => { n = n + k; }
-            get(pid from) => { send from ! value(n); }
-            stop() => { running = false; }
-        }
-    }
+process counter(int n) {
+    inc(int k) => { n = n + k; }
+    get() => { send sender ! value(n); }
+    stop() => { exit; }
 }
 
 void main() {
     pid c = spawn counter(0);
     send c ! inc(5);
-    send c ! get(self);
+    send c ! inc(2);
+    send c ! get();
     receive {
         value(int v) => { print(v); }
     }
+    send c ! stop();
 }
 ```
 
@@ -226,21 +227,23 @@ void main() {
 | `pid` type                | `Type::Pid`                                           |
 | `spawn p(args)`           | `Expr::Spawn { process, args }`                       |
 | `self`                    | `Expr::SelfPid`                                       |
+| `sender`                  | `Expr::Sender`                                        |
+| `exit;`                   | `Statement::Exit`                                     |
 | `tag(args)` in `send`     | `Message { tag, args }`                               |
 | `send e ! m(args);`       | `Statement::Send { target, message }`                 |
 | `receive { ... }`         | `Statement::Receive { clauses }`                      |
 | `tag(params) => { ... }`  | `ReceiveClause { tag, params, body }`                 |
-| `process p(params) {...}` | `ProcessDecl { name, params, body }`                  |
+| `process p(params) {...}` | `ProcessDecl { name, kind, params, body }`            |
 | whole program             | `Program { functions, processes }`                    |
 
 ### Parser modules
 
 ```
 program.rs        ← many0(process_decl | fun_decl)
-  ├── processes.rs    ← process_decl (new)
+  ├── processes.rs    ← process_decl (looping or run-once body)
   └── functions.rs    ← fun_decl, type_name (+ pid), param_list (now shared)
-        └── statements.rs   ← + send_statement, receive_statement; block_statement now public
-              └── expressions.rs  ← + spawn_expr, self_expr (atoms)
+        └── statements.rs   ← + send_statement, receive_statement, receive_clause, exit_statement
+              └── expressions.rs  ← + spawn_expr, self_expr, sender_expr (atoms)
                     └── identifiers.rs  ← + keyword(), actor reserved words
 ```
 
@@ -250,7 +253,7 @@ program.rs        ← many0(process_decl | fun_decl)
 `not(identifier-char)`. Without it, `spawner(1)` would be read as
 `spawn er(1)` and `selfish` as `self` + garbage. The new keywords are also
 added to `RESERVED`, so they cannot be used as identifiers, while prefixes
-such as `spawner`, `selfish`, `sender` remain valid names.
+such as `spawner`, `selfish`, `senders` remain valid names.
 
 **`send`'s `!` vs. `!=`.** The target of `send` is a full expression. The
 expression parser never consumes a lone infix `!` (only `!=`), so it stops
@@ -263,6 +266,14 @@ call-argument syntax (`parse_call`). A `receive` clause mirrors it with a
 parameter list, reusing `param_list` from `functions.rs` — the same rule
 used by functions and processes — so pattern matching is by tag, with typed
 bindings for the payload.
+
+**The body's shape picks the process kind, with no extra keyword.** The
+parser first tries `{ statement* clause+ }`: if the body ends with clauses
+written directly in it, the process is a looping one (`ProcessKind::Loop`) and
+the body is stored as `Block([init..., Receive { clauses }])`. Otherwise it is
+parsed as a plain block (`ProcessKind::Once`). No statement can start like a
+clause, because a call statement needs `;` right after `)`, so the two forms
+never overlap.
 
 **Processes have no return type and a block body.** A process is started
 with `spawn`, never called, so a return value would have nowhere to go.

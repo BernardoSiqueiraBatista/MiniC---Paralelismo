@@ -4,13 +4,15 @@ process ponger() {
 }
 
 process pinger(pid partner, int rounds, pid parent) {
-    if rounds == 0 {
-        send partner ! stop();
-        send parent ! pair_done();
-    } else {
-        send partner ! ball(rounds);
-        receive {
-            back(int n) => { pinger(partner, rounds - 1, parent); }
+    send partner ! ball(rounds);
+    back(int n) => {
+        rounds = rounds - 1;
+        if rounds == 0 {
+            send partner ! stop();
+            send parent ! pair_done();
+            exit;
+        } else {
+            send partner ! ball(rounds);
         }
     }
 }
