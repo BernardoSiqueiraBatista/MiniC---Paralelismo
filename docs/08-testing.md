@@ -281,7 +281,7 @@ fn test_default_registry_contains_all_stdlib() {
 
 ## Actor Tests
 
-The actor extension has its own four test files (117 tests) and a set of
+The actor extension has its own four test files (118 tests) and a set of
 `tests/fixtures/actor_*.minic` programs.
 
 | File | Tests | What it covers |
@@ -289,7 +289,7 @@ The actor extension has its own four test files (117 tests) and a set of
 | `tests/parser_actors.rs` | 36 | Syntax and AST of `process` (looping and run-once bodies), `spawn`, `self`, `sender`, `send`, `receive`, `exit;`; reserved words |
 | `tests/type_checker_actors.rs` | 38 | Process types, the global message table, `receive` clauses, where `sender` and `exit;` are valid, `return` in a looping process, a process calling itself |
 | `tests/interpreter_actors.rs` | 28 | Selective receive, isolation, deadlock and idle shutdown, `sender` (also nested), state that persists in a looping process, `exit;`, conversations between processes, parallel speedup |
-| `tests/cli_actors.rs` | 15 | The binary on the actor fixtures: output, exit codes, error messages |
+| `tests/cli_actors.rs` | 16 | The binary on the actor fixtures: output, exit codes, error messages |
 
 Main fixtures:
 
@@ -298,6 +298,7 @@ Main fixtures:
 | `actor_counter_server.minic` | Looping counter with `sender` and `exit;` (prints 7) |
 | `actor_counter.minic` | The same counter written with `while running` and `receive` |
 | `actor_pingpong_loop.minic` | Two different processes alternating strictly |
+| `actor_pingpong_simples.minic` | The presentation's ping-pong: `pong` replies with `sender` |
 | `actor_peers.minic` | Two instances of the same process passing a ball |
 | `actor_pingpong_pairs.minic` / `actor_pingpong_sender.minic` | Four independent pairs (with explicit pid / with `sender`) |
 | `actor_cpu_bound.minic` | CPU-bound workers used by the parallelism test and benchmark |

@@ -108,3 +108,19 @@ $ ./target/debug/mini_c --check tests/fixtures/actor_server_exit_misplaced.minic
 $ ./target/debug/mini_c --check tests/fixtures/actor_sender_outside_receive.minic
 >2 /only valid inside the body of a receive clause/
 >=1
+
+# --run executes the simple ping-pong used in the presentation (replies via sender)
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_simples.minic
+pong
+1
+ping
+1
+pong
+2
+ping
+2
+pong
+3
+ping
+3
+>=0

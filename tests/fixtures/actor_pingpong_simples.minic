@@ -1,0 +1,29 @@
+process pong() {
+    bola(int n) => {
+        print("pong");
+        print(n);
+        send sender ! volta(n);
+    }
+    fim() => { exit; }
+}
+
+process ping(pid parceiro, int rodadas) {
+    int n = 1;
+    send parceiro ! bola(n);
+    volta(int m) => {
+        print("ping");
+        print(m);
+        if m == rodadas {
+            send parceiro ! fim();
+            exit;
+        } else {
+            n = m + 1;
+            send parceiro ! bola(n);
+        }
+    }
+}
+
+void main() {
+    pid p = spawn pong();
+    pid q = spawn ping(p, 3);
+}

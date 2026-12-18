@@ -139,3 +139,10 @@ fn test_cli_check_sender_outside_receive_exits_1() {
     assert_eq!(code, 1);
     assert!(stderr.contains("only valid inside the body of a receive clause"), "stderr: {}", stderr);
 }
+
+#[test]
+fn test_cli_run_actor_pingpong_simples_alternates() {
+    let (code, stdout, stderr) = run_cli("--run", "actor_pingpong_simples.minic");
+    assert_eq!(code, 0, "stderr: {}", stderr);
+    assert_eq!(stdout, "pong\n1\nping\n1\npong\n2\nping\n2\npong\n3\nping\n3\n");
+}
