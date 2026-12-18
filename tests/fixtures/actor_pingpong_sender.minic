@@ -1,0 +1,34 @@
+process ponger() {
+    ball(int n) => { send sender ! back(n); }
+    stop() => { exit; }
+}
+
+process pinger(pid partner, int rounds, pid parent) {
+    if rounds == 0 {
+        send partner ! stop();
+        send parent ! pair_done();
+    } else {
+        send partner ! ball(rounds);
+        receive {
+            back(int n) => { pinger(partner, rounds - 1, parent); }
+        }
+    }
+}
+
+void main() {
+    int pairs = 4;
+    int rounds = 500;
+    int i = 0;
+    while i < pairs {
+        pid q = spawn ponger();
+        pid p = spawn pinger(q, rounds, self);
+        i = i + 1;
+    }
+    int done = 0;
+    while done < pairs {
+        receive {
+            pair_done() => { done = done + 1; }
+        }
+    }
+    print(done * rounds);
+}

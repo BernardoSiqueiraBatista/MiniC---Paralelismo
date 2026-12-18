@@ -163,4 +163,79 @@ small programs, simplicity matters more than speed.
 
 ---
 
+## Actor Runtime (`src/interpreter/runtime.rs`)
+
+### Real OS threads and isolated environments
+
+Each process runs on its own OS thread (`main` is `pid 0`; spawned processes
+receive `1, 2, ...`) with its own `Environment<Value>` initialized with stdlib
+and user-defined functions. Arguments passed to `spawn` and `send` are cloned
+(`Value::Clone` deep-copies arrays and strings), ensuring complete memory
+isolation.
+
+### Zero busy-waiting via per-process `Condvar`
+
+Processes never spin-wait on their mailboxes:
+
+- Every process owns a dedicated `Arc<Condvar>` alongside its `VecDeque`
+  mailbox inside `Runtime`.
+- `receive` scans the mailbox from oldest to newest for a message whose tag
+  matches any clause (*selective receive*). Unmatched messages remain queued.
+- When no matching message is present, the process sets its status to
+  `Waiting(tags)` and sleeps in the OS kernel via `cond.wait(guard)`.
+- `send` appends the message to the recipient's mailbox and checks whether the
+  recipient is `Waiting` on that message's tag. Only then does `send` mark the
+  recipient `Running` and wake **that specific process** via `cond.notify_one()`.
+  Messages to already-finished processes are silently discarded.
+
+### Tail-recursive restart (`Flow::Recur`)
+
+`exec_stmt` returns a `Flow`: `Normal`, `Return(value)`, `Recur(args)` or
+`Exit` (see looping processes below).
+Executing `Statement::Recur` evaluates the new arguments and returns
+`Flow::Recur(args)`, which every enclosing statement propagates immediately.
+`run_process` runs the process body inside a loop: on `Flow::Recur` it resets
+the environment to the base bindings, binds the new arguments, and runs the
+body again. The pid, mailbox and `Condvar` are untouched, and the Rust stack
+does not grow, so a server can handle an unbounded number of messages.
+
+### Implicit sender
+
+`RtMessage` carries `from: Pid`. `Statement::Send` fills it with the sending
+process's `ctx.pid`, and `Runtime::receive` returns the whole message. While a
+clause body runs, `exec_stmt` binds the hidden name `sender` to
+`Value::Pid(from)`; `Expr::Sender` reads it. A nested `receive` saves the outer
+binding and restores it when the inner clause ends.
+
+### Looping processes: the hidden loop (`Flow::Exit`)
+
+For a `ProcessKind::Loop`, `run_process` calls `run_loop`: it binds the
+arguments, runs the init statements once, then executes the final `Receive`
+in a loop **in the same environment**, so assignments to parameters and init
+variables persist between messages. Executing `exit;` returns `Flow::Exit`,
+which every enclosing statement propagates; `run_loop` then returns and the
+process finishes normally. Unlike `Flow::Recur`, the environment is never
+reset, which is what makes the state mutable.
+
+### Quiescence, idle servers, and deadlock detection
+
+When every alive process is blocked in `receive` with no matching message in
+its mailbox (`waiting == alive`), no process can make further progress:
+
+- If `main` (`pid 0`) is still waiting, the runtime reports a deadlock
+  `RuntimeError` (exit code `1`).
+- If `main` has already finished, any remaining blocked processes are idle
+  servers and are shut down silently (exit code `0`).
+- If any child process terminates with a runtime error, the error is printed to
+  `stderr` and `interpret` returns an error once all threads join (exit code `1`).
+
+### Why `std::thread`, and how it performs
+
+The choice of one OS thread per process and a single runtime lock was
+measured against the alternatives (a lock per mailbox, `spawned` and Tokio).
+The numbers, their interpretation and the decision to keep the current
+design are in [10-runtime-benchmarks.md](10-runtime-benchmarks.md).
+
+---
+
 **What to read next →** [07-stdlib.md](07-stdlib.md)

@@ -2,3 +2,4 @@
 .cursor/
 .claude/
 .direnv/
+/bench/*/target/

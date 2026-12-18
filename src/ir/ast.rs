@@ -11,7 +11,11 @@
 //! * [`Statement`] / [`StatementD`] — statements (declarations, assignments,
 //!   `if`, `while`, `return`, blocks).
 //! * [`FunDecl`] — a single function declaration with its body.
-//! * [`Program`] — the top-level container: a list of function declarations.
+//! * [`ProcessDecl`] — a process (actor) declaration: `process name(params) { … }`
+//!   (see [`ProcessKind`] for the looping form).
+//! * [`Message`] / [`ReceiveClause`] — the message sent by `send` and the
+//!   pattern clauses of `receive` (actor extension).
+//! * [`Program`] — the top-level container: function and process declarations.
 //!
 //! Convenience type aliases pin the `Ty` parameter to either `()` or `Type`:
 //! `UncheckedExpr`, `CheckedExpr`, `UncheckedProgram`, `CheckedProgram`, etc.
@@ -58,6 +62,10 @@ pub enum Type {
     Str,
     Array(Box<Type>),
     Fun(Vec<Type>, Box<Type>),
+    /// Process identifier returned by `spawn` and `self` (actor extension).
+    Pid,
+    /// Process signature stored in the type environment (never produced by the parser).
+    Process(Vec<Type>),
     /// Matches any type. Only used as a parameter type in native stdlib registrations.
     Any,
 }
@@ -112,6 +120,31 @@ pub enum Expr<Ty> {
         base: Box<ExprD<Ty>>,
         index: Box<ExprD<Ty>>,
     },
+    /// Process creation: `spawn name(args)`. Evaluates to the new process' pid.
+    Spawn {
+        process: String,
+        args: Vec<ExprD<Ty>>,
+    },
+    /// `self`: the pid of the currently running process.
+    SelfPid,
+    /// `sender`: the pid of the process that sent the message being handled.
+    /// Only valid inside the body of a message clause.
+    Sender,
+}
+
+/// A message: `tag(args)`. Built by `send`, matched by `receive` clauses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Message<Ty> {
+    pub tag: String,
+    pub args: Vec<ExprD<Ty>>,
+}
+
+/// A `receive` clause: `tag(params) => block`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReceiveClause<Ty> {
+    pub tag: String,
+    pub params: Vec<Param>,
+    pub body: Box<StatementD<Ty>>,
 }
 
 /// Statement with type decoration.
@@ -153,6 +186,26 @@ pub enum Statement<Ty> {
     },
     /// Return statement: `return [expr]`.
     Return(Option<Box<ExprD<Ty>>>),
+    /// Asynchronous message send: `send target ! tag(args);`.
+    Send {
+        target: Box<ExprD<Ty>>,
+        message: Message<Ty>,
+    },
+    /// Blocking receive: `receive { tag(params) => block ... }`.
+    Receive {
+        clauses: Vec<ReceiveClause<Ty>>,
+    },
+    /// Tail-recursive restart of the current process: `counter(n + k);`
+    /// written as the last statement of process `counter`. The process keeps
+    /// its pid and mailbox and runs its body again with the new arguments
+    /// (Erlang-style server loop). Never produced by the parser: the type
+    /// checker rewrites a tail-position self-call (`Call`) into `Recur`.
+    Recur {
+        process: String,
+        args: Vec<ExprD<Ty>>,
+    },
+    /// `exit;`: stop a looping process. Only valid inside the clauses of its body.
+    Exit,
 }
 
 /// A typed parameter: (name, type).
@@ -167,10 +220,34 @@ pub struct FunDecl<Ty> {
     pub body: Box<StatementD<Ty>>,
 }
 
-/// A complete MiniC program: function declarations only. Execution starts at `main`.
+/// How a process runs its body. Decided by the parser from the body's shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessKind {
+    /// `process name(params) { stmt* }`: the body runs once (or restarts with
+    /// a tail-recursive self-call).
+    Once,
+    /// `process name(params) { init* clause+ }`: the init statements run once,
+    /// then the language repeats the `receive` over the clauses until `exit;`.
+    /// The body is stored as `Block([init..., Receive { clauses }])`, so the
+    /// last statement is always the `Receive`.
+    Loop,
+}
+
+/// A process (actor) declaration: `process name(params) { ... }`.
+/// Processes have no return type and their body is always a block.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessDecl<Ty> {
+    pub name: String,
+    pub kind: ProcessKind,
+    pub params: Vec<Param>,
+    pub body: Box<StatementD<Ty>>,
+}
+
+/// A complete MiniC program: function and process declarations. Execution starts at `main`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program<Ty> {
     pub functions: Vec<FunDecl<Ty>>,
+    pub processes: Vec<ProcessDecl<Ty>>,
 }
 
 impl<Ty> Program<Ty> {
@@ -186,5 +263,7 @@ pub type UncheckedStmt = StatementD<()>;
 pub type CheckedStmt = StatementD<Type>;
 pub type UncheckedFunDecl = FunDecl<()>;
 pub type CheckedFunDecl = FunDecl<Type>;
+pub type UncheckedProcessDecl = ProcessDecl<()>;
+pub type CheckedProcessDecl = ProcessDecl<Type>;
 pub type UncheckedProgram = Program<()>;
 pub type CheckedProgram = Program<Type>;

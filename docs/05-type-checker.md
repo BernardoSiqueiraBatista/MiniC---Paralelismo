@@ -155,4 +155,54 @@ short and students typically fix one error at a time.
 
 ---
 
+## Actor Extension: Process Types and Message Protocol Table
+
+To type-check actor constructs statically without requiring parameterized `pid`
+types in the surface syntax:
+
+1. **Top-level uniqueness and `Type::Process`.** Functions and processes share
+   one top-level namespace. Each `process p(T1 x1, ...)` is registered in
+   `Environment<Type>` as `Type::Process(vec![T1, ...])`. Calling a process as
+   a function or spawning a function is rejected statically.
+2. **`self` and `spawn`.** `self` always has type `Type::Pid`. `spawn p(args)`
+   checks that `p` resolves to `Type::Process(param_tys)`, validates arity and
+   argument compatibility (`types_compatible`), and produces `Type::Pid`.
+
+3. **Global message protocol (`MessageTable`).** Before checking bodies, a
+   pre-pass collects all `receive` clauses across functions and processes into a
+   map `tag -> Vec<Type>`. If two clauses declare the same `tag` with different
+   parameter types, type checking fails. Every `send target ! tag(args);` must:
+   - have `target` of type `Type::Pid`;
+   - reference a `tag` present in the protocol table;
+   - pass arguments compatible with that `tag`'s parameter types.
+4. **`receive` clauses.** Clauses within a single `receive` must have distinct
+   tags and non-void, non-duplicate, non-shadowing parameters. Each clause body
+   is checked in a snapshot scope with its parameters bound.
+5. **Tail-recursive processes.** Inside process `p`, the statement `p(args);`
+   is checked like `spawn p(args)` (arity and argument types) and rewritten
+   into `Statement::Recur`. After the body is checked, `check_tail_recursion`
+   verifies that every `Recur` is in tail position: tail position flows into
+   the last statement of a block, both `if` branches and every `receive`
+   clause, but never into a `while` body. Calling any other process, or using
+   `p(...)` as an expression, is still rejected ("use spawn").
+   
+6. **Implicit sender.** While a `receive` clause body is checked, a hidden
+   binding `sender: Type::Pid` is declared in that clause's snapshot scope.
+   `Expr::Sender` type-checks to `Type::Pid` only when that binding is in
+   scope; otherwise it fails with "sender is only valid inside the body of a
+   receive clause". Because `sender` is a reserved word, the binding can never
+   collide with a user variable, and because function bodies are checked from
+   the clean top-level snapshot, a function called from a clause cannot use it.
+7. **Looping processes.** A process of kind `ProcessKind::Loop` (body made
+   of clauses) is checked like a process whose body is
+   `Block([init..., Receive])`. The init statements are checked first; then a
+   hidden binding `exit` is declared and the final `receive` is checked, so
+   `exit;` is accepted only inside those clauses (anywhere else: "exit; is
+   only valid inside the clauses of a looping process"). Afterwards
+   `check_loop_body` rejects `return` and recursive self-calls (`Recur`),
+   since the runtime already repeats the `receive`. `check_tail_recursion` is
+   not needed for looping processes.
+
+---
+
 **What to read next →** [06-interpreter.md](06-interpreter.md)

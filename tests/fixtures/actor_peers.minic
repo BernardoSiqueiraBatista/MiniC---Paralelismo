@@ -1,0 +1,25 @@
+process peer(str name, int limit) {
+    receive {
+        meet(pid other) => {
+            send other ! ball(self, 1);
+            peer(name, limit);
+        }
+        ball(pid from, int n) => {
+            print(name);
+            print(n);
+            if n < limit {
+                send from ! ball(self, n + 1);
+                peer(name, limit);
+            } else {
+                send from ! stop();
+            }
+        }
+        stop() => { }
+    }
+}
+
+void main() {
+    pid a = spawn peer("a", 6);
+    pid b = spawn peer("b", 6);
+    send a ! meet(b);
+}

@@ -1,0 +1,10 @@
+process worker() {
+    receive {
+        stop() => { exit; }
+    }
+}
+
+void main() {
+    pid w = spawn worker();
+    send w ! stop();
+}

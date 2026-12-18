@@ -1,0 +1,115 @@
+# --check accepts valid actor fixtures
+$ ./target/debug/mini_c --check tests/fixtures/actor_counter.minic
+'tests/fixtures/actor_counter.minic' is well-typed.
+>=0
+
+# --check rejects sending a message tag that no process receives
+$ ./target/debug/mini_c --check tests/fixtures/actor_bad_message.minic
+>2 /never received/
+>=1
+
+# --run executes the stateful counter actor (0 + 5 + 2 = 7)
+$ ./target/debug/mini_c --run tests/fixtures/actor_counter.minic
+7
+>=0
+
+# --run executes the causal ping-pong actor exchange deterministically
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong.minic
+pong
+0
+ping
+0
+pong
+1
+ping
+1
+pong
+2
+ping
+2
+>=0
+
+# --run formats pids as <pid N> and isolates array state across processes
+$ ./target/debug/mini_c --run tests/fixtures/actor_isolation.minic
+<pid 0>
+<pid 1>
+99
+10
+>=0
+
+# --run detects deadlock when main blocks on a message that can never arrive
+$ ./target/debug/mini_c --run tests/fixtures/actor_deadlock.minic
+>2 /deadlock/
+>=1
+
+# --run executes the Erlang-style counter (tail recursion instead of while)
+$ ./target/debug/mini_c --run tests/fixtures/actor_counter_recursive.minic
+7
+>=0
+
+# --run prints one total after all 4 CPU-bound workers report (order-independent sum)
+$ ./target/debug/mini_c --run tests/fixtures/actor_cpu_bound.minic
+10665866680000
+>=0
+
+# --run prints one total after 4 producers send 1000 items each to main
+$ ./target/debug/mini_c --run tests/fixtures/actor_fanin.minic
+4000
+>=0
+
+# --run prints one total after 4 ping-pong pairs complete 500 rounds each
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_pairs.minic
+2000
+>=0
+
+# --run executes ping-pong between two different tail-recursive processes (strict alternation)
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_recursive.minic
+pong
+0
+ping
+0
+pong
+1
+ping
+1
+pong
+2
+ping
+2
+>=0
+
+# --run executes two instances of the same process passing a single ball (strict alternation)
+$ ./target/debug/mini_c --run tests/fixtures/actor_peers.minic
+b
+1
+a
+2
+b
+3
+a
+4
+b
+5
+a
+6
+>=0
+
+# --run executes the counter written as a looping process (hidden loop + sender) (0 + 5 + 2 = 7)
+$ ./target/debug/mini_c --run tests/fixtures/actor_counter_server.minic
+7
+>=0
+
+# --run executes four ping-pong pairs where the ponger replies to `sender`
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_sender.minic
+2000
+>=0
+
+# --check rejects exit; outside the clauses of a looping process
+$ ./target/debug/mini_c --check tests/fixtures/actor_server_exit_misplaced.minic
+>2 /only valid inside the clauses of a looping process/
+>=1
+
+# --check rejects sender outside of a receive clause
+$ ./target/debug/mini_c --check tests/fixtures/actor_sender_outside_receive.minic
+>2 /only valid inside the body of a receive clause/
+>=1

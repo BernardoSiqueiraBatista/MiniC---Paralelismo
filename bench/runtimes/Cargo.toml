@@ -1,0 +1,15 @@
+[package]
+name = "runtimes_bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Same actor workloads on std::thread, spawned (threads) and Tokio"
+
+# Standalone crate on purpose: tokio and spawned must never become
+# dependencies of the MiniC interpreter itself.
+[dependencies]
+spawned-concurrency = { version = "0.9.2", default-features = false, features = ["threads"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+
+[profile.release]
+debug = false

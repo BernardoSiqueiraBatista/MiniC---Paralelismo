@@ -1,0 +1,39 @@
+int work(int iters) {
+    int acc = 0;
+    int i = 0;
+    while i < iters {
+        acc = acc + i * i;
+        i = i + 1;
+    }
+    return acc;
+}
+
+process worker(pid parent, int iters, int rounds) {
+    int sum = 0;
+    int r = 0;
+    while r < rounds {
+        sum = sum + work(iters);
+        r = r + 1;
+    }
+    send parent ! result(sum);
+}
+
+void main() {
+    int workers = 4;
+    int rounds = 1;
+    int iters = 20000;
+    int i = 0;
+    while i < workers {
+        pid w = spawn worker(self, iters, rounds);
+        i = i + 1;
+    }
+    int total = 0;
+    int got = 0;
+    while got < workers {
+        receive {
+            result(int r) => { total = total + r; }
+        }
+        got = got + 1;
+    }
+    print(total);
+}

@@ -8,3 +8,7 @@ nom = "7"
 
 [dev-dependencies]
 nom = "7"
+
+[features]
+# Count and time acquisitions of the runtime's global mutex (benchmarks only).
+lock-stats = []
