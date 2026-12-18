@@ -302,6 +302,56 @@ process counter(int n) {
   not allowed inside a `while` or followed by other statements.
 - Calling a *different* process still requires `spawn`.
 
+### Implicit sender: `sender`
+
+Every message carries the `pid` of the process that sent it. Inside the body
+of a `receive` clause, `sender` evaluates to that `pid`, so a reply does not
+need a `pid from` argument:
+
+```c
+process echo() {
+  receive {
+    ping() => { send sender ! pong(); }   // reply to whoever sent ping()
+  }
+}
+```
+
+- `sender` has type `pid` and is a reserved word.
+- It is only valid inside a clause body (of a `receive` or of a looping process);
+  anywhere else, including a function called from a clause, it is a type error.
+- In a nested `receive`, `sender` refers to the innermost message; after the
+  inner `receive` ends it refers to the outer message again.
+
+### Looping processes: the loop hidden by the language
+
+When a process body is a list of message clauses, the language repeats the
+`receive` for it. There is no `while running`, no recursive call and no extra
+keyword:
+
+```c
+process counter(int n) {
+  int requests = 0;                       // init: runs once
+  inc(int k) => { n = n + k; requests = requests + 1; }
+  get()      => { send sender ! value(n); }
+  stop()     => { exit; }                 // ends the process
+}
+```
+
+- The **shape of the body** decides how a process runs:
+  - `process p(params) { init* clause+ }` (clauses directly in the body):
+    the init statements run once, then the process waits for a message
+    matching one of the clauses, runs it, and waits again;
+  - any other body runs once, as before (a task such as a worker that
+    computes and sends its result).
+- **State is mutable and persists between messages**: the parameters and the
+  variables declared in the init part keep the values the clauses give them.
+- `exit;` stops a looping process. It is only valid inside its clauses.
+- `return` and a recursive self-call are type errors in a looping process:
+  the loop is already provided.
+- An idle looping process is shut down silently when `main` ends, like any
+  idle process.
+- `exit` is a reserved word.
+
 ---
 
 **What to read next →** [02-pipeline.md](02-pipeline.md)

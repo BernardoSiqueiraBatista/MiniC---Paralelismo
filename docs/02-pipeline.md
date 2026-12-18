@@ -48,6 +48,11 @@ expressions, and literals. If the input does not match the grammar (e.g., a
 missing parenthesis or an unknown keyword), the parser returns an error and
 the pipeline stops.
 
+For the actor extension the parser also recognises `process`
+declarations, `spawn`, `self`, `sender`, `send … ! tag(args);`, `receive` and
+`exit;`. A process whose body is a list of clauses is stored as an ordinary
+body, `Block([init..., Receive])`, marked with `ProcessKind::Loop`.
+
 The parser does *not* check whether variables have been declared, whether
 function calls have the right number of arguments, or whether types are
 compatible — those are semantic concerns handled in the next stage.
@@ -72,6 +77,10 @@ the program is well-typed:
 - Every `return` statement returns a value compatible with the function's
   declared return type.
 - A `void main()` function with no parameters exists.
+- For actors: every `send` matches the program-wide message table, `spawn`
+  receives the right arguments, a process's recursive self-call is in tail
+  position, `sender` appears only inside `receive` clauses and `exit;` only
+  inside the clauses of a looping process.
 
 Once the type checker succeeds, the output (the checked AST) is guaranteed to
 be free of the errors listed above. The interpreter can trust this guarantee
@@ -91,6 +100,11 @@ directly. For every expression node it encounters, it computes a value. For
 every statement node, it performs the corresponding action (declare a
 variable, branch, loop, call a function). This approach is called a
 *tree-walking* interpreter.
+
+Every process (including `main`, pid 0) runs on its own OS thread with its own
+environment; processes share nothing and talk only through mailboxes in the
+actor runtime (`src/interpreter/runtime.rs`). A looping process is executed by
+repeating its `receive` in the same environment until a clause runs `exit;`.
 
 The interpreter can still encounter runtime errors even after type checking —
 for example, dividing by zero or accessing an array element out of bounds.

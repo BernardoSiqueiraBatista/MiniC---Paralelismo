@@ -167,6 +167,7 @@ types in the surface syntax:
 2. **`self` and `spawn`.** `self` always has type `Type::Pid`. `spawn p(args)`
    checks that `p` resolves to `Type::Process(param_tys)`, validates arity and
    argument compatibility (`types_compatible`), and produces `Type::Pid`.
+
 3. **Global message protocol (`MessageTable`).** Before checking bodies, a
    pre-pass collects all `receive` clauses across functions and processes into a
    map `tag -> Vec<Type>`. If two clauses declare the same `tag` with different
@@ -184,6 +185,23 @@ types in the surface syntax:
    the last statement of a block, both `if` branches and every `receive`
    clause, but never into a `while` body. Calling any other process, or using
    `p(...)` as an expression, is still rejected ("use spawn").
+   
+6. **Implicit sender.** While a `receive` clause body is checked, a hidden
+   binding `sender: Type::Pid` is declared in that clause's snapshot scope.
+   `Expr::Sender` type-checks to `Type::Pid` only when that binding is in
+   scope; otherwise it fails with "sender is only valid inside the body of a
+   receive clause". Because `sender` is a reserved word, the binding can never
+   collide with a user variable, and because function bodies are checked from
+   the clean top-level snapshot, a function called from a clause cannot use it.
+7. **Looping processes.** A process of kind `ProcessKind::Loop` (body made
+   of clauses) is checked like a process whose body is
+   `Block([init..., Receive])`. The init statements are checked first; then a
+   hidden binding `exit` is declared and the final `receive` is checked, so
+   `exit;` is accepted only inside those clauses (anywhere else: "exit; is
+   only valid inside the clauses of a looping process"). Afterwards
+   `check_loop_body` rejects `return` and recursive self-calls (`Recur`),
+   since the runtime already repeats the `receive`. `check_tail_recursion` is
+   not needed for looping processes.
 
 ---
 
