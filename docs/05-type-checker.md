@@ -178,14 +178,10 @@ types in the surface syntax:
 4. **`receive` clauses.** Clauses within a single `receive` must have distinct
    tags and non-void, non-duplicate, non-shadowing parameters. Each clause body
    is checked in a snapshot scope with its parameters bound.
-5. **Tail-recursive processes.** Inside process `p`, the statement `p(args);`
-   is checked like `spawn p(args)` (arity and argument types) and rewritten
-   into `Statement::Recur`. After the body is checked, `check_tail_recursion`
-   verifies that every `Recur` is in tail position: tail position flows into
-   the last statement of a block, both `if` branches and every `receive`
-   clause, but never into a `while` body. Calling any other process, or using
-   `p(...)` as an expression, is still rejected ("use spawn").
-   
+5. **A process never calls itself.** `p(args);` is a call, and a process
+   is not a function, so inside or outside `p` it fails with "'p' is a
+   process; use spawn to start it". Repetition comes from the looping form
+   (item 7), not from recursion.
 6. **Implicit sender.** While a `receive` clause body is checked, a hidden
    binding `sender: Type::Pid` is declared in that clause's snapshot scope.
    `Expr::Sender` type-checks to `Type::Pid` only when that binding is in
@@ -199,9 +195,8 @@ types in the surface syntax:
    hidden binding `exit` is declared and the final `receive` is checked, so
    `exit;` is accepted only inside those clauses (anywhere else: "exit; is
    only valid inside the clauses of a looping process"). Afterwards
-   `check_loop_body` rejects `return` and recursive self-calls (`Recur`),
-   since the runtime already repeats the `receive`. `check_tail_recursion` is
-   not needed for looping processes.
+   `check_loop_body` rejects `return`, since the runtime already repeats the
+   `receive` and `exit;` is the way to stop.
 
 ---
 

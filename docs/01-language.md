@@ -241,116 +241,118 @@ Notice:
 
 ## Actor Processes and Message Passing
 
-MiniC supports concurrency via the **actor model**. Programs can declare
-isolated `process` definitions that share no mutable memory and communicate
-exclusively by sending and receiving tagged messages:
+MiniC supports concurrency via the **actor model**. Programs declare isolated
+`process` definitions that share no mutable memory and communicate only by
+sending and receiving tagged messages. Every process runs on its own OS thread,
+so processes run in parallel.
 
 ```c
-process counter(int start) {
-  int n = start;
-  bool running = true;
-  while running {
-    receive {
-      inc(int k) => { n = n + k; }
-      get(pid from) => { send from ! value(n); }
-      stop() => { running = false; }
-    }
-  }
+process counter(int n) {
+  inc(int k) => { n = n + k; }
+  get()      => { send sender ! value(n); }
+  stop()     => { exit; }
 }
 
 void main() {
   pid c = spawn counter(0);
   send c ! inc(5);
   send c ! inc(2);
-  send c ! get(self);
+  send c ! get();
   receive {
-    value(int v) => { print(v); }
+    value(int v) => { print(v); }     // prints 7
   }
   send c ! stop();
 }
 ```
 
-- `process name(params) { ... }` declares an actor process (no return type).
-- `spawn name(args)` starts a new concurrent process and evaluates to its `pid`.
-- `self` evaluates to the `pid` of the currently executing process (`<pid 0>` for `main`).
-- `send target ! tag(args);` asynchronously copies `args` and appends `tag(args)` to `target`'s mailbox.
-- `receive { tag(params) => { ... } ... }` selectively consumes the oldest matching message in the current process's mailbox, suspending the process without busy-waiting until a matching message arrives.
+| Construct | Meaning |
+|-----------|---------|
+| `process name(params) { ... }` | Declares a process (no return type) |
+| `spawn name(args)` | Starts a new process and evaluates to its `pid` |
+| `self` | The `pid` of the running process (`main` is pid 0) |
+| `send target ! tag(args);` | Asynchronously appends the message `tag(args)` to `target`'s mailbox |
+| `receive { tag(params) => { ... } ... }` | Waits for the oldest message whose tag matches a clause and runs that clause |
+| `sender` | Inside a clause: the `pid` of the process that sent the message |
+| `exit;` | Inside the clauses of a looping process: stops it |
 
-### Server loops with tail recursion (Erlang style)
+### Sleeping and waking
 
-A `receive` handles exactly one message, and a process ends when its body
-ends. Instead of a `while running` loop, a process can call **itself** as its
-last statement to handle the next message, passing its state as arguments:
+A process waiting in `receive` for a message that has not arrived **sleeps**
+(0% CPU) and is **woken** by the runtime only when a `send` delivers a
+message with one of the tags it is waiting for. Messages with other tags stay
+in the mailbox, in order, for a later `receive`. The programmer never writes
+any of this: it is the runtime's job.
+
+### Two kinds of process: the body decides
+
+The **shape of the body** decides how a process runs. There is no extra
+keyword.
+
+**Looping process: the body is a list of clauses.** The language repeats the
+`receive` for it, so there is no `while running` and no recursive call:
 
 ```c
 process counter(int n) {
-  receive {
-    inc(int k) => { counter(n + k); }
-    get(pid from) => {
-      send from ! value(n);
-      counter(n);
-    }
-    stop() => { }          // no self-call: the process ends
-  }
+  inc(int k) => { n = n + k; }
+  get()      => { send sender ! value(n); }
+  stop()     => { exit; }
 }
 ```
 
-- The self-call does **not** create a new process: it keeps the same `pid`
-  and the same mailbox, and runs the body again with the new arguments.
-- It must be in **tail position** (the last statement executed): the last
-  statement of a block, of an `if` branch, or of a `receive` clause. It is
-  not allowed inside a `while` or followed by other statements.
-- Calling a *different* process still requires `spawn`.
+- The process waits for a message matching one of the clauses, runs it, and
+  waits again, until a clause runs `exit;`.
+- **State is mutable and persists between messages**: assignments to the
+  parameters (and to variables declared before the clauses) keep their values.
+- Statements written before the first clause run **once**, when the process
+  starts: `process p(int n) { int calls = 0; inc() => { calls = calls + 1; } }`.
+- `exit;` is only valid inside these clauses. `return` is a type error here:
+  the loop is already provided.
+
+**Run-once process: any other body.** The body runs once and the process ends.
+This is the form for tasks, such as a worker that computes a result and sends
+it back:
+
+```c
+process worker(pid parent, int iters) {
+  int acc = work(iters);
+  send parent ! result(acc);
+}
+```
+
+A run-once process may still use `receive` (and loops) explicitly.
+
+- A process never calls itself: `counter(n + k);` inside `counter` is a type
+  error ("use spawn"). Repetition comes from the looping form.
+- An idle process (waiting for a message nobody will send) is shut down
+  silently when `main` ends.
+- If `main` waits for a message that can never arrive, the program stops with
+  a deadlock error.
 
 ### Implicit sender: `sender`
 
 Every message carries the `pid` of the process that sent it. Inside the body
-of a `receive` clause, `sender` evaluates to that `pid`, so a reply does not
-need a `pid from` argument:
+of a clause, `sender` evaluates to that `pid`, so a reply needs no `pid from`
+argument:
 
 ```c
 process echo() {
-  receive {
-    ping() => { send sender ! pong(); }   // reply to whoever sent ping()
-  }
+  ping() => { send sender ! pong(); }   // reply to whoever sent ping()
 }
 ```
 
 - `sender` has type `pid` and is a reserved word.
-- It is only valid inside a clause body (of a `receive` or of a looping process);
-  anywhere else, including a function called from a clause, it is a type error.
+- It is only valid inside a clause body (of a `receive` or of a looping
+  process); anywhere else, including a function called from a clause, it is a
+  type error.
 - In a nested `receive`, `sender` refers to the innermost message; after the
   inner `receive` ends it refers to the outer message again.
+- To have the reply go to a third process, pass its `pid` explicitly as a
+  message argument: `send c ! get(other);`.
 
-### Looping processes: the loop hidden by the language
+### Reserved words
 
-When a process body is a list of message clauses, the language repeats the
-`receive` for it. There is no `while running`, no recursive call and no extra
-keyword:
-
-```c
-process counter(int n) {
-  int requests = 0;                       // init: runs once
-  inc(int k) => { n = n + k; requests = requests + 1; }
-  get()      => { send sender ! value(n); }
-  stop()     => { exit; }                 // ends the process
-}
-```
-
-- The **shape of the body** decides how a process runs:
-  - `process p(params) { init* clause+ }` (clauses directly in the body):
-    the init statements run once, then the process waits for a message
-    matching one of the clauses, runs it, and waits again;
-  - any other body runs once, as before (a task such as a worker that
-    computes and sends its result).
-- **State is mutable and persists between messages**: the parameters and the
-  variables declared in the init part keep the values the clauses give them.
-- `exit;` stops a looping process. It is only valid inside its clauses.
-- `return` and a recursive self-call are type errors in a looping process:
-  the loop is already provided.
-- An idle looping process is shut down silently when `main` ends, like any
-  idle process.
-- `exit` is a reserved word.
+`process`, `spawn`, `send`, `receive`, `self`, `sender`, `exit` and the type
+`pid` are reserved and cannot be used as names.
 
 ---
 

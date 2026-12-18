@@ -188,16 +188,15 @@ Processes never spin-wait on their mailboxes:
   recipient `Running` and wake **that specific process** via `cond.notify_one()`.
   Messages to already-finished processes are silently discarded.
 
-### Tail-recursive restart (`Flow::Recur`)
+### Control flow: `Flow`
 
-`exec_stmt` returns a `Flow`: `Normal`, `Return(value)`, `Recur(args)` or
-`Exit` (see looping processes below).
-Executing `Statement::Recur` evaluates the new arguments and returns
-`Flow::Recur(args)`, which every enclosing statement propagates immediately.
-`run_process` runs the process body inside a loop: on `Flow::Recur` it resets
-the environment to the base bindings, binds the new arguments, and runs the
-body again. The pid, mailbox and `Condvar` are untouched, and the Rust stack
-does not grow, so a server can handle an unbounded number of messages.
+`exec_stmt` returns a `Flow`: `Normal`, `Return(value)` or `Exit`. Every
+compound statement stops at the first non-`Normal` flow and propagates it, so
+a `return` leaves a function and an `exit;` leaves a looping process from any
+depth of nested blocks, `if`s, `while`s and clauses.
+
+A run-once process (`ProcessKind::Once`) is executed by `run_process`, which
+binds the arguments and runs the body a single time.
 
 ### Implicit sender
 
@@ -214,8 +213,10 @@ arguments, runs the init statements once, then executes the final `Receive`
 in a loop **in the same environment**, so assignments to parameters and init
 variables persist between messages. Executing `exit;` returns `Flow::Exit`,
 which every enclosing statement propagates; `run_loop` then returns and the
-process finishes normally. Unlike `Flow::Recur`, the environment is never
-reset, which is what makes the state mutable.
+process finishes normally. The environment is never reset between messages,
+which is what makes the state mutable. The pid, mailbox and `Condvar` stay the
+same for the whole life of the process, and the Rust stack does not grow, so a
+looping process can handle an unbounded number of messages.
 
 ### Quiescence, idle servers, and deadlock detection
 

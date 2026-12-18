@@ -78,9 +78,9 @@ the program is well-typed:
   declared return type.
 - A `void main()` function with no parameters exists.
 - For actors: every `send` matches the program-wide message table, `spawn`
-  receives the right arguments, a process's recursive self-call is in tail
-  position, `sender` appears only inside `receive` clauses and `exit;` only
-  inside the clauses of a looping process.
+  receives the right arguments, a process is never called like a function,
+  `sender` appears only inside clauses and `exit;` only inside the clauses of
+  a looping process.
 
 Once the type checker succeeds, the output (the checked AST) is guaranteed to
 be free of the errors listed above. The interpreter can trust this guarantee

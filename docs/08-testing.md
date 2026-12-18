@@ -21,7 +21,11 @@ tests/
 ├── type_checker.rs  # Type-checking tests
 ├── interpreter.rs   # End-to-end execution tests
 ├── stdlib.rs        # Standard library function tests
-├── fixtures/        # MiniC source files shared by both layers
+├── parser_actors.rs        # Actor syntax: process, spawn, send, receive, sender, exit
+├── type_checker_actors.rs  # Actor typing rules and the errors they report
+├── interpreter_actors.rs   # Actor runtime: messages, parallelism, deadlock
+├── cli_actors.rs           # Same scenarios as tests/cli/actors.test, run from cargo test
+├── fixtures/        # MiniC source files shared by both layers (actor_*.minic for actors)
 │   ├── empty.minic
 │   ├── function_single.minic
 │   ├── function_with_block.minic
@@ -32,7 +36,8 @@ tests/
 └── cli/             # shelltestrunner test files
     ├── check.test   # --check flag scenarios
     ├── run.test     # --run flag scenarios
-    └── errors.test  # bad arguments and missing files
+    ├── errors.test  # bad arguments and missing files
+    └── actors.test  # --check / --run on the actor fixtures
 ```
 
 Run both layers:
@@ -271,6 +276,35 @@ fn test_default_registry_contains_all_stdlib() {
     assert!(r.lookup("sqrt").is_some());
 }
 ```
+
+---
+
+## Actor Tests
+
+The actor extension has its own four test files (117 tests) and a set of
+`tests/fixtures/actor_*.minic` programs.
+
+| File | Tests | What it covers |
+|------|-------|----------------|
+| `tests/parser_actors.rs` | 36 | Syntax and AST of `process` (looping and run-once bodies), `spawn`, `self`, `sender`, `send`, `receive`, `exit;`; reserved words |
+| `tests/type_checker_actors.rs` | 38 | Process types, the global message table, `receive` clauses, where `sender` and `exit;` are valid, `return` in a looping process, a process calling itself |
+| `tests/interpreter_actors.rs` | 28 | Selective receive, isolation, deadlock and idle shutdown, `sender` (also nested), state that persists in a looping process, `exit;`, conversations between processes, parallel speedup |
+| `tests/cli_actors.rs` | 15 | The binary on the actor fixtures: output, exit codes, error messages |
+
+Main fixtures:
+
+| Fixture | Shows |
+|---------|-------|
+| `actor_counter_server.minic` | Looping counter with `sender` and `exit;` (prints 7) |
+| `actor_counter.minic` | The same counter written with `while running` and `receive` |
+| `actor_pingpong_loop.minic` | Two different processes alternating strictly |
+| `actor_peers.minic` | Two instances of the same process passing a ball |
+| `actor_pingpong_pairs.minic` / `actor_pingpong_sender.minic` | Four independent pairs (with explicit pid / with `sender`) |
+| `actor_cpu_bound.minic` | CPU-bound workers used by the parallelism test and benchmark |
+| `actor_sender_outside_receive.minic`, `actor_server_exit_misplaced.minic`, `actor_bad_message.minic` | Programs the type checker must reject |
+
+`test_cpu_bound_workers_run_in_parallel` measures time, so it relaxes its
+threshold on machines with few cores and is skipped on a single core.
 
 ---
 

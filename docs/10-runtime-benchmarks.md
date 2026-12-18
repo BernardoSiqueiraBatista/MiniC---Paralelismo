@@ -115,7 +115,9 @@ Two message-heavy programs, measured for a growing number of processes:
 - **fanin** (`actor_fanin.minic`): `groups` producers each send 100,000
   one-integer messages to `main`.
 - **pingpong** (`actor_pingpong_pairs.minic`): `groups` independent pairs each
-  exchange 20,000 request/reply rounds, in tail-recursive style.
+  exchange 20,000 request/reply rounds. (Measured when the fixture was
+  written in tail-recursive style; it now uses a looping process with the same
+  message pattern, and tail recursion was removed from the language.)
 
 | workload | groups | processes | messages/s | lock acquisitions | found lock held | lock wait / wall time |
 |---|---|---|---|---|---|---|
@@ -274,7 +276,7 @@ Putting the three sets of measurements together:
    messages/s, about 0.8 µs per message. So with little contention the
    runtime accounts for roughly 7% of the time of a MiniC message, and the
    interpreter (evaluating the `send`, matching the `receive` clause,
-   restarting the tail-recursive process) for the rest. A faster runtime
+   restarting the process for the next message) for the rest. A faster runtime
    cannot make MiniC programs much faster while that holds.
 
 3. **The single lock does become the limit with many active processes.** At
