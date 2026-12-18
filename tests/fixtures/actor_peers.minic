@@ -1,21 +1,16 @@
 process peer(str name, int limit) {
-    receive {
-        meet(pid other) => {
-            send other ! ball(self, 1);
-            peer(name, limit);
+    meet(pid other) => { send other ! ball(1); }
+    ball(int n) => {
+        print(name);
+        print(n);
+        if n < limit {
+            send sender ! ball(n + 1);
+        } else {
+            send sender ! stop();
+            exit;
         }
-        ball(pid from, int n) => {
-            print(name);
-            print(n);
-            if n < limit {
-                send from ! ball(self, n + 1);
-                peer(name, limit);
-            } else {
-                send from ! stop();
-            }
-        }
-        stop() => { }
     }
+    stop() => { exit; }
 }
 
 void main() {

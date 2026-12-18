@@ -195,15 +195,6 @@ pub enum Statement<Ty> {
     Receive {
         clauses: Vec<ReceiveClause<Ty>>,
     },
-    /// Tail-recursive restart of the current process: `counter(n + k);`
-    /// written as the last statement of process `counter`. The process keeps
-    /// its pid and mailbox and runs its body again with the new arguments
-    /// (Erlang-style server loop). Never produced by the parser: the type
-    /// checker rewrites a tail-position self-call (`Call`) into `Recur`.
-    Recur {
-        process: String,
-        args: Vec<ExprD<Ty>>,
-    },
     /// `exit;`: stop a looping process. Only valid inside the clauses of its body.
     Exit,
 }
@@ -223,8 +214,8 @@ pub struct FunDecl<Ty> {
 /// How a process runs its body. Decided by the parser from the body's shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessKind {
-    /// `process name(params) { stmt* }`: the body runs once (or restarts with
-    /// a tail-recursive self-call).
+    /// `process name(params) { stmt* }`: the body runs once (a task, such as
+    /// a worker that computes a result and sends it).
     Once,
     /// `process name(params) { init* clause+ }`: the init statements run once,
     /// then the language repeats the `receive` over the clauses until `exit;`.

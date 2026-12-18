@@ -394,26 +394,14 @@ fn run_process(rt: Arc<Runtime>, pid: Pid, decl: CheckedProcessDecl, args: Vec<V
     };
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut env = super::base_env(&rt.program);
-        // Bindings shared by every iteration: stdlib + user functions only.
-        let base = env.snapshot();
         if decl.kind == ProcessKind::Loop {
             return run_loop(&decl, &mut env, &ctx, args);
         }
-        let mut args = args;
-        // Erlang-style server loop: when the body ends with a tail-recursive
-        // self-call (`counter(n + k);`), restart the body with the new
-        // arguments. The process keeps its pid and mailbox, and the Rust
-        // stack does not grow, so a server can loop forever.
-        loop {
-            env.restore(base.clone());
-            for ((name, _), val) in decl.params.iter().zip(args) {
-                env.declare(name.clone(), val);
-            }
-            match exec_stmt(&decl.body, &mut env, &ctx)? {
-                Flow::Recur(next_args) => args = next_args,
-                Flow::Normal | Flow::Return(_) | Flow::Exit => return Ok(()),
-            }
+        // A run-once process: bind the arguments and run the body.
+        for ((name, _), val) in decl.params.iter().zip(args) {
+            env.declare(name.clone(), val);
         }
+        exec_stmt(&decl.body, &mut env, &ctx).map(|_| ())
     }));
     let result = match outcome {
         Ok(res) => res,
@@ -444,7 +432,7 @@ fn run_loop(
     for st in init {
         match exec_stmt(st, env, ctx)? {
             Flow::Normal => {}
-            // Return and Recur are rejected by the type checker; Exit
+            // Return is rejected by the type checker; Exit
             // cannot appear in the init statements.
             _ => return Ok(()),
         }
@@ -452,7 +440,7 @@ fn run_loop(
     loop {
         match exec_stmt(receive, env, ctx)? {
             Flow::Normal => {}
-            Flow::Exit | Flow::Return(_) | Flow::Recur(_) => return Ok(()),
+            Flow::Exit | Flow::Return(_) => return Ok(()),
         }
     }
 }

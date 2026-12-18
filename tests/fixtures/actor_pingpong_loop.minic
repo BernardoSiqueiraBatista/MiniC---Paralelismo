@@ -1,0 +1,32 @@
+void log(str who, int round) {
+    print(who);
+    print(round);
+}
+
+process pong() {
+    ping(pid from, int round) => {
+        log("pong", round);
+        send from ! pong(self, round);
+    }
+    done() => { exit; }
+}
+
+process ping(pid partner, int rounds) {
+    int round = 0;
+    send partner ! ping(self, round);
+    pong(pid from, int n) => {
+        log("ping", n);
+        round = round + 1;
+        if round == rounds {
+            send partner ! done();
+            exit;
+        } else {
+            send partner ! ping(self, round);
+        }
+    }
+}
+
+void main() {
+    pid p = spawn pong();
+    pid q = spawn ping(p, 3);
+}

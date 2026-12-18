@@ -42,11 +42,6 @@ $ ./target/debug/mini_c --run tests/fixtures/actor_deadlock.minic
 >2 /deadlock/
 >=1
 
-# --run executes the Erlang-style counter (tail recursion instead of while)
-$ ./target/debug/mini_c --run tests/fixtures/actor_counter_recursive.minic
-7
->=0
-
 # --run prints one total after all 4 CPU-bound workers report (order-independent sum)
 $ ./target/debug/mini_c --run tests/fixtures/actor_cpu_bound.minic
 10665866680000
@@ -62,8 +57,8 @@ $ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_pairs.minic
 2000
 >=0
 
-# --run executes ping-pong between two different tail-recursive processes (strict alternation)
-$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_recursive.minic
+# --run executes ping-pong between two different looping processes (strict alternation)
+$ ./target/debug/mini_c --run tests/fixtures/actor_pingpong_loop.minic
 pong
 0
 ping
