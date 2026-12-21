@@ -1,6 +1,6 @@
 # MiniC Paralelismo — Segunda entrega
 
-Bernardo · Danilo
+Bernardo · Ton · Danilo
 
 Roteiro para apresentar, em três partes:
 
@@ -8,9 +8,24 @@ Roteiro para apresentar, em três partes:
 2. **As mudanças da entrega:** antes → agora, com o código que faz o trabalho.
 3. **O type checker:** seção final com os tipos, as funções e as regras.
 
+## Quem apresenta
+
+Divisão do tempo: **Bernardo 40%, Ton 40%, Danilo 20%** (cerca de 26 minutos). O Ton fica com as partes de mais código: parser, type checker, interpretador e runtime.
+
+| Ordem | Slides | Quem | Tempo | Assunto | Seções deste arquivo |
+|---|---|---|---|---|---|
+| 1 | 1–5 | **Bernardo** | 6 min | Capa, o que a revisão pediu, antes e agora do `while running`, o `sender` visto pelo programador | Início, 8 e 9 |
+| 2 | 6–7 | **Bernardo** | 2 min | O counter de exemplo e o léxico | O programa que vamos seguir |
+| 3 | 8–14 | **Ton** | 10 min | Por baixo dos panos: parser, type checker, runtime (threads, `Mutex`, `Condvar`), o laço por dentro (`run_loop`), como o `sender` viaja (`ctx.pid`), erros de tipo e o passo a passo | Parte 1 (1 a 7), runtime da seção 8 e Parte 3 (14) |
+| 4 | 15 | **Bernardo** | 2 min | Demo ao vivo | 13 |
+| 5 | 16–20 | **Danilo** | 5 min | Dois processos conversando, paralelismo medido, Tokio × `spawned`, decisão | 10, 11 e 12 |
+| 6 | 21 | **Bernardo** | 1 min | Fechamento | 13 |
+
+Totais: Bernardo cerca de 11 min, Ton cerca de 10 min, Danilo cerca de 5 min.
+
 ---
 
-## O que a revisão pediu
+## O que a revisão pediu *(Bernardo)*
 
 | Pedido | O que fizemos | Quem |
 |---|---|---|
@@ -22,7 +37,7 @@ Roteiro para apresentar, em três partes:
 
 Geração de código ficou fora, como combinado.
 
-## O programa que vamos seguir
+## O programa que vamos seguir *(Bernardo)*
 
 ```c
 process counter(int n) {
@@ -50,7 +65,7 @@ cargo run -- --run tests/fixtures/actor_counter_server.minic
 
 ---
 
-# Parte 1 — Como a MiniC roda por baixo
+# Parte 1 — Como a MiniC roda por baixo *(Ton)*
 
 ## 1. Cada processo é uma thread do sistema operacional
 
@@ -269,8 +284,8 @@ Toda função do interpretador recebe três coisas:
 ## 6. Como o `sender` passa de um processo para o outro
 
 ```
- main  (ctx.pid = 0)             fila do counter                   counter  (ctx.pid = 1)
- send c ! get();       ──►   RtMessage { tag: "get",     ──►   sender = 0
+ main  (ctx.pid = 0)             fila do counter                 counter  (ctx.pid = 1)
+ send c ! get();       ──►   RtMessage { tag: "get",     ──►     sender = 0
                                    args: [],                     send sender ! value(7);
                                    from: 0 }
 ```
@@ -278,8 +293,6 @@ Toda função do interpretador recebe três coisas:
 ### A mensagem (`src/interpreter/runtime.rs`)
 
 ```rust
-/// A tagged message stored inside a process mailbox.
-#[derive(Debug, Clone)]
 pub struct RtMessage {
     pub tag: String,          // o nome da mensagem: "get"
     pub args: Vec<Value>,     // os valores dos argumentos: []
@@ -505,7 +518,7 @@ Por isso o `exit;` é opcional no counter: sem ele, o processo dorme e é encerr
 
 # Parte 2 — As mudanças da entrega
 
-## 8. Fugir do `while running`
+## 8. Fugir do `while running` *(Bernardo: antes e agora · Ton: o parser e o runtime)*
 
 **Antes: o programador escrevia o laço**
 
@@ -570,7 +583,7 @@ O `env` **não é reiniciado** entre as voltas: `n` vai de 0 a 5 a 7.
 
 A recursão de cauda, que era a solução anterior, **saiu da linguagem**: com o laço no runtime, ficou redundante.
 
-## 9. O remetente implícito (`sender`)
+## 9. O remetente implícito (`sender`) *(Bernardo)*
 
 **Antes: quem pedia mandava o próprio endereço**
 
@@ -672,7 +685,7 @@ Duas instâncias do mesmo processo conversando: `tests/fixtures/actor_peers.mini
 - O custo de uma mensagem é do **interpretador** (~12 µs), não do runtime (~0,8 µs).
 - **Decisão:** manter `std::thread` e trazer as **ideias** da `spawned`: o laço escondido e o remetente implícito.
 
-## 13. Fechamento
+## 13. Fechamento *(Bernardo)*
 
 | Antes | Agora | Onde está o trabalho |
 |---|---|---|
@@ -692,7 +705,7 @@ cargo run -- --check tests/fixtures/actor_sender_outside_receive.minic  # erro d
 
 ---
 
-# Parte 3 — O type checker
+# Parte 3 — O type checker *(Ton)*
 
 ## 14. O type checker
 
