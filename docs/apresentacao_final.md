@@ -120,54 +120,126 @@ Pense no `Runtime` como **o correio**: uma caixa postal (`mailbox`) por processo
 
 ## 3. O `Mutex`: o cadeado do correio
 
-Várias threads mexem nas filas ao mesmo tempo: o `main` põe uma mensagem na fila do counter enquanto o counter tira outra. Se as duas mexessem na mesma fila no mesmo instante, a fila se corromperia. O `Mutex` impede isso.
+### O problema
+
+Cada processo é uma thread, e várias threads mexem nas filas **ao mesmo tempo**. Exemplo: o `main` põe `inc(5)` na fila do counter no exato momento em que o counter tira `get()` dessa mesma fila. Uma `VecDeque` não foi feita para ser alterada por duas threads de uma vez: os ponteiros internos podem ficar inconsistentes, uma mensagem pode sumir ou o programa pode quebrar. Isso se chama **condição de corrida** (*race condition*).
+
+### A solução: um cadeado na porta
+
+Pense na sala do correio com **um cadeado na porta**:
+
+- só **uma thread por vez** entra na sala;
+- para mexer em qualquer fila (ler, tirar ou pôr mensagem), a thread **tranca o cadeado** primeiro;
+- quem chega com o cadeado fechado **espera na porta** até ele abrir;
+- quando termina, a thread **abre o cadeado** e a próxima entra.
+
+Isso é o `Mutex` (*mutual exclusion*, exclusão mútua). No runtime, **tudo** o que muda (as filas, os status, os contadores) fica dentro de um único `Mutex`:
 
 ```rust
-state: Mutex<State>               // o State inteiro fica atrás de um Mutex
+// src/interpreter/runtime.rs
+pub struct Runtime {
+    state: Mutex<State>,             // o State inteiro fica atrás do cadeado
+    // ...
+}
 
 fn lock_state(&self) -> MutexGuard<'_, State> {
-    self.state.lock().unwrap()    // tranca e devolve um "guard"
+    self.state.lock().unwrap()       // tranca e devolve o "guard" (a chave)
 }
 ```
 
-Como se usa:
+### Trancar e abrir: o `guard`
 
 ```rust
-let mut guard = self.lock_state();   // 1. tranca: outras threads esperam aqui
-entry.mailbox.push_back(msg);        // 2. mexe nas filas com segurança
-drop(guard);                         // 3. destranca: a próxima thread entra
+let mut guard = self.lock_state();   // 1. tranca: se outra thread está com a chave, espera aqui
+entry.mailbox.push_back(msg);        // 2. mexe nas filas: só esta thread está na sala
+drop(guard);                         // 3. abre: a próxima thread entra
 ```
+
+`lock()` devolve um **`MutexGuard`**, o `guard`. Ele é **a chave na mão**:
+
+- enquanto o `guard` existe, o cadeado está fechado e só esta thread mexe no `State`;
+- quando o `guard` deixa de existir, o cadeado abre **sozinho**. Isso acontece de dois jeitos: com `drop(guard)`, que abre na hora, ou quando a função termina (num `return`, por exemplo), porque o Rust descarta o `guard` no fim do escopo.
 
 | Conceito | O que é |
 |---|---|
-| `Mutex<State>` | O `State` só pode ser acessado por quem tem a chave. O Rust **não compila** acesso sem o `Mutex`. |
-| `lock()` | Pede a chave. Se outra thread está com ela, esta thread **espera**. |
+| `Mutex<State>` | O `State` só pode ser acessado por quem tem a chave. O Rust **não compila** um acesso sem passar pelo `Mutex`. |
+| `lock()` | Pede a chave. Se outra thread está com ela, esta thread **espera** na porta. |
 | `MutexGuard` (o `guard`) | A chave em mãos. Enquanto ele existe, só esta thread mexe no `State`. |
-| `drop(guard)` | Devolve a chave. Se não chamar, o Rust devolve sozinho no fim do bloco. |
+| `drop(guard)` | Devolve a chave agora. Sem ele, o Rust devolve sozinho no fim do bloco. |
 
-**É um cadeado só, para todos os processos** (lock global). Vantagem: o runtime vê tudo de uma vez, e por isso consegue detectar deadlock com segurança (seção 7). Custo, medido pelo Danilo: com muitos processos trocando mensagens, eles fazem fila pelo cadeado (com 16 pares de ping-pong, 64% das tentativas encontram o cadeado ocupado). Para programas CPU-bound, isso não pesa.
+Por isso, no `receive`, o `return Ok((idx, msg))` também abre o cadeado: o `guard` sai de escopo e é descartado.
+
+### Um cadeado só, para todos
+
+É **um cadeado para todos os processos** (lock global), e não um por fila. A vantagem: com o cadeado fechado, o runtime vê o estado de **todos** os processos de uma vez, e por isso consegue contar com exatidão quantos estão vivos e quantos estão dormindo. É assim que ele detecta deadlock (seção 7).
+
+O custo, medido pelo Danilo: com muitos processos trocando mensagens, eles fazem fila pelo cadeado. Com 16 pares de ping-pong, 64% das tentativas encontram o cadeado ocupado. Em programas que só calculam, isso não pesa, porque o processo só toca no cadeado para mandar ou receber. A evolução seria um cadeado por fila, que no protótipo deu até 24 vezes mais vazão, mas exigiria refazer a detecção de deadlock.
+
+**Importante:** o `Mutex` **não** faz ninguém dormir esperando mensagem. Ele só protege os dados. Quem faz a thread dormir e acordar é o `Condvar`, a seguir.
 
 ## 4. O `Condvar`: dormir e acordar sem gastar CPU
 
-Um processo que chega num `receive` sem mensagem não fica girando num laço perguntando "chegou?". Ele **dorme**.
+Um processo que chega num `receive` sem mensagem **não** fica girando num laço perguntando "chegou? chegou?" (isso seria *busy-wait* e gastaria 100% de um núcleo). Ele **dorme**, e quem manda a mensagem o acorda. Quem faz isso é o `Condvar` (*condition variable*, variável de condição). Cada processo tem o **seu**.
+
+### No `receive`: olhar a fila e, se não tem, dormir
 
 ```rust
-// receive: a fila não tem a mensagem certa
-entry.status = Status::Waiting(tags);     // anota o que está esperando
-guard = my_cond.wait(guard).unwrap();     // dorme
-
-// send: depois de pôr a mensagem na fila
-if destino_espera_essa_tag {
-    entry.status = Status::Running;
-}
-drop(guard);                              // solta o cadeado antes
-cond.notify_one();                        // acorda só esse processo
+// src/interpreter/runtime.rs, Runtime::receive (resumido)
+let mut guard = self.lock_state();              // 1. tranca o cadeado
+loop {
+    if let Some(pos) = entry.mailbox.iter().position(|m| tags.contains(&m.tag)) {
+        let msg = entry.mailbox.remove(pos).unwrap();
+        return Ok((idx, msg));                  // 2. achou: sai, e o guard abre o cadeado
+    }
+    entry.status = Status::Waiting(tags);       // 3. anota "estou esperando estas tags"
+    st.waiting += 1;
+    // (aqui entra a checagem de deadlock da seção 7)
+    guard = my_cond.wait(guard).unwrap();       // 4. abre o cadeado e dorme
+}                                               // 5. acordou com o cadeado de volta: olha a fila de novo
 ```
 
-- `cond.wait(guard)` faz duas coisas ao mesmo tempo: **solta o cadeado** e **dorme**. Ao acordar, pega o cadeado de volta.
-- Dormindo, a thread usa **0% de CPU**: o sistema operacional a tira da fila de execução.
-- Cada processo tem o **seu** `Condvar`. O `send` acorda só o destino, e só se ele espera aquela tag (`notify_one`, nunca `notify_all`).
-- O `send` solta o cadeado **antes** de acordar, para que quem acorda consiga pegá-lo na hora.
+O passo 4 é o principal. O `wait` faz **três coisas**:
+
+1. **abre o cadeado**, para que outras threads (por exemplo, quem vai mandar a mensagem) consigam entrar na sala;
+2. **põe a thread para dormir**: o sistema operacional a tira da fila de execução, e ela usa **0% de CPU**;
+3. quando alguém a acorda, **tranca o cadeado de novo** antes de retornar. Por isso a linha é `guard = ...`: ela recebe a chave de volta.
+
+Depois de acordar, o `loop` volta ao passo 2 e olha a fila outra vez, agora com a mensagem lá.
+
+### Por que abrir e dormir precisam ser um passo só
+
+Imagine que fossem dois passos separados: "abro o cadeado" e depois "durmo". A mensagem poderia chegar **exatamente entre os dois**. O `send` tentaria acordar uma thread que ainda não dormiu, o aviso se perderia, e ela dormiria **para sempre** com a mensagem já na fila. Esse problema se chama *lost wake-up* (despertar perdido). O `wait` do `Condvar` existe justamente para isso: abrir o cadeado e dormir acontecem de forma atômica, e nenhum aviso se perde.
+
+### No `send`: pôr na fila, abrir o cadeado e acordar
+
+```rust
+// src/interpreter/runtime.rs, Runtime::send (resumido)
+let mut guard = self.lock_state();              // 1. tranca
+entry.mailbox.push_back(msg);                   // 2. põe a mensagem no fim da fila do destino
+if destino_espera_essa_tag {
+    entry.status = Status::Running;             // 3. marca que ele vai acordar
+    st.waiting -= 1;
+}
+drop(guard);                                    // 4. abre o cadeado
+cond.notify_one();                              // 5. acorda só a thread do destino
+```
+
+- `notify_one()` acorda a thread que dorme no `Condvar` **daquele processo**. Como cada processo tem o seu `Condvar`, só o destinatário acorda; os outros continuam dormindo.
+- Só acorda se o destino espera **aquela tag**. Uma mensagem que nenhuma cláusula atual trata fica na fila sem acordar ninguém.
+- O `drop(guard)` vem **antes** do `notify_one()`. Ao acordar, a thread do destino precisa trancar o cadeado de novo; se o `send` ainda estivesse com ele, ela acordaria só para esperar na porta. Abrindo antes, ela entra direto.
+
+### O caminho completo, com o counter
+
+```
+counter: tranca → fila vazia → marca Waiting → wait (abre e dorme)      💤 0% CPU
+main:    tranca → põe get() na fila do counter → abre → notify_one
+counter: acorda → tranca de novo → acha get() → return (abre) → roda a cláusula
+```
+
+| | O que faz | O que **não** faz |
+|---|---|---|
+| `Mutex` | Garante que só uma thread mexe nas filas por vez | Não faz ninguém dormir esperando mensagem |
+| `Condvar` | Faz a thread dormir sem gastar CPU e permite acordá-la | Não protege os dados: trabalha junto com o `Mutex` |
 
 ## 5. O crachá de cada thread: o `ctx`
 
@@ -580,6 +652,45 @@ loop {                                            // ← o while running que sai
 | `Flow::Exit => return` | A cláusula executou `exit;`: sai do laço e a thread termina. |
 
 O `env` **não é reiniciado** entre as voltas: `n` vai de 0 a 5 a 7.
+
+### Como funciona o laço infinito
+
+O `loop { }` do `run_loop` é um **laço infinito**: não tem condição de parada no topo, como o `while running` tinha. Isso parece perigoso, mas não gasta CPU, porque **cada volta para dentro do `receive`**, e o `receive` dorme no `Condvar` (seção 4) até chegar uma mensagem.
+
+Uma volta do laço, passo a passo:
+
+```
+loop {
+    exec_stmt(receive)
+      → Runtime::receive: tranca o Mutex e olha a fila
+          tem mensagem?  sim → tira da fila, abre o Mutex
+                         não → marca Waiting, wait (abre o Mutex e dorme 💤)
+                               ... um send chega e chama notify_one ...
+                               acorda, tranca de novo, tira a mensagem, abre
+      → liga os parâmetros (k = 5) e o sender
+      → roda o corpo da cláusula (n = n + k)
+      → devolve Flow::Normal  ou  Flow::Exit (se a cláusula fez exit;)
+    Normal → volta ao topo do loop e espera a próxima mensagem
+    Exit   → return: a thread termina
+}
+```
+
+Com o counter do exemplo (`main` manda `inc(5)`, `inc(2)` e `get()`):
+
+| Volta | O que acontece | `n` |
+|---|---|---|
+| 1 | Fila vazia → dorme. O `main` manda `inc(5)` e acorda o counter. Roda `n = n + 5`. | 5 |
+| 2 | `inc(2)` já está na fila → não dorme. Roda `n = n + 2`. | 7 |
+| 3 | Tira `get()`. Responde `value(7)` para o `sender`. | 7 |
+| 4 | Fila vazia → dorme de novo, esperando a próxima mensagem. | 7 |
+
+O laço termina de três jeitos:
+
+1. **`exit;`** numa cláusula: o `exec_stmt` devolve `Flow::Exit`, o `run_loop` faz `return` e a thread termina. É o jeito explícito, decidido pelo programa.
+2. **Encerramento automático:** se o `main` já terminou e todos os processos vivos estão dormindo (`waiting == alive`), ninguém mais pode mandar mensagem. O runtime acorda todos com um aviso de encerramento, e o `receive` devolve um erro de *shutdown* que faz a thread terminar em silêncio (seção 7). Por isso o counter sem `exit;` não trava o programa.
+3. **Erro de execução** dentro de uma cláusula, como uma divisão por zero: o `?` propaga o erro, o processo termina, o runtime imprime `RuntimeError in process counter#1: ...` e os outros processos continuam rodando.
+
+Resumindo: o `while running` virou o `loop` do `run_loop`, o `running = false` virou o `exit;`, e o "esperar a próxima mensagem" é o `wait` do `Condvar`, que dorme sem gastar CPU.
 
 A recursão de cauda, que era a solução anterior, **saiu da linguagem**: com o laço no runtime, ficou redundante.
 
